@@ -1,4 +1,5 @@
 import QtQuick
+import Quickshell.Io
 import qs
 
 Item {
@@ -98,6 +99,72 @@ Item {
 
                     }
 
+                }
+
+            }
+
+        }
+
+        SettingCard {
+            title: I18n.tr("FILES")
+            visible: KdeConnect.active
+
+            SettingRow {
+                title: I18n.tr("Where files arrive")
+                enabled: KdeConnect.running
+                description: {
+                    if (KdeConnect.pairedCount === 0)
+                        return I18n.tr("%1 — pair a device to choose a different folder.", KdeConnect.prettyPath(KdeConnect.sharedDest));
+
+                    if (KdeConnect.mixedDest)
+                        return I18n.tr("Different folder per device. Change it here for all paired devices, or pick a device below.");
+
+                    return KdeConnect.prettyPath(KdeConnect.sharedDest);
+                }
+
+                Row {
+                    spacing: Theme.dp(8)
+
+                    M3Button {
+                        variant: "text"
+                        visible: KdeConnect.hasCustomDest
+                        enabled: KdeConnect.running
+                        text: I18n.tr("Reset")
+                        onClicked: KdeConnect.setDest("", "")
+                    }
+
+                    M3Button {
+                        variant: "text"
+                        visible: !KdeConnect.mixedDest
+                        enabled: KdeConnect.running && KdeConnect.sharedDest !== ""
+                        text: I18n.tr("Open")
+                        onClicked: KdeConnect.openDest(KdeConnect.paired.length > 0 ? KdeConnect.paired[0].id : "")
+                    }
+
+                    M3Button {
+                        text: folderPicker.running ? I18n.tr("Choosing…") : I18n.tr("Change…")
+                        enabled: KdeConnect.running && KdeConnect.pairedCount > 0 && !folderPicker.running
+                        onClicked: {
+                            folderPicker.command = ["python3", Qt.resolvedUrl("pickfile.py").toString().replace("file://", ""), "--directory", "--title", I18n.tr("Save received files to"), "--file", KdeConnect.sharedDest];
+                            folderPicker.running = true;
+                        }
+                    }
+
+                }
+
+            }
+
+            SettingRow {
+                title: I18n.tr("Drop tab in the clock")
+                resetKey: "kdeConnectClockDrop"
+                description: I18n.tr("Drag files, links or text onto the clock pill to send them to your phone, and watch active transfers in the bar.")
+                showDivider: false
+
+                M3Switch {
+                    checked: Prefs.kdeConnectClockDrop
+                    onToggled: (v) => {
+                        Prefs.kdeConnectClockDrop = v;
+                    }
                 }
 
             }
@@ -238,6 +305,21 @@ Item {
                 duration: Theme.durShort
             }
 
+        }
+
+    }
+
+    Process {
+        id: folderPicker
+
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const dir = this.text.trim();
+                if (dir === "")
+                    return ;
+
+                KdeConnect.setDest("", dir === KdeConnect.defaultDest ? "" : dir);
+            }
         }
 
     }

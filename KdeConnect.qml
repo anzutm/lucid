@@ -14,12 +14,17 @@ Singleton {
 
     property string selfId: ""
     property string selfName: ""
+    property string defaultDest: ""
     property var backends: []
     property var devices: []
     property var requests: []
+    property var jobs: []
+    readonly property var activeJob: root.jobs.length > 0 ? root.jobs[0] : null
     property string lastError: ""
     property int lastSent: 0
     property real lastSentAt: 0
+
+    signal jobFinished(string fileName, int errorCode, string errorMessage)
 
     readonly property bool active: Prefs.loaded && Prefs.kdeConnectEnabled && root.installed
     readonly property var reachable: root.devices.filter((d) => {
@@ -31,7 +36,24 @@ Singleton {
     readonly property var nearby: root.devices.filter((d) => {
         return !d.paired;
     })
-    readonly property int pairedCount: root.reachable.length + root.offline.length
+    readonly property var paired: root.reachable.concat(root.offline)
+    readonly property int pairedCount: root.paired.length
+    readonly property bool hasCustomDest: root.paired.some((d) => {
+        return !!(d.share && d.share.custom);
+    })
+    readonly property bool mixedDest: {
+        if (root.paired.length <= 1)
+            return false;
+
+        const first = root.deviceDest(root.paired[0]);
+        for (let i = 1; i < root.paired.length; i++) {
+            if (root.deviceDest(root.paired[i]) !== first)
+                return true;
+
+        }
+        return false;
+    }
+    readonly property string sharedDest: root.paired.length > 0 && !root.mixedDest ? root.deviceDest(root.paired[0]) : (root.defaultDest !== "" ? root.defaultDest : root.fallbackDest())
 
     readonly property string summary: {
         if (!root.installed)
@@ -63,6 +85,30 @@ Singleton {
 
     function pluginOn(dev, name) {
         return dev && dev.loaded.indexOf(name) >= 0;
+    }
+
+    function fallbackDest() {
+        const home = Quickshell.env("HOME") || "";
+        return home !== "" ? home + "/Downloads" : "";
+    }
+
+    function deviceDest(dev) {
+        if (dev && dev.share && dev.share.dest)
+            return dev.share.dest;
+
+        return root.defaultDest !== "" ? root.defaultDest : root.fallbackDest();
+    }
+
+    function prettyPath(path) {
+        const p = String(path || "");
+        if (p === "")
+            return "";
+
+        const home = Quickshell.env("HOME") || "";
+        if (home !== "" && (p === home || p.indexOf(home + "/") === 0))
+            return "~" + p.slice(home.length);
+
+        return p;
     }
 
     function send(obj) {
@@ -235,7 +281,22 @@ Singleton {
     function openDest(id) {
         root.send({
             "c": "opendest",
-            "id": id
+            "id": id || ""
+        });
+    }
+
+    function setDest(id, path) {
+        root.send({
+            "c": "setdest",
+            "id": id || "",
+            "path": path || ""
+        });
+    }
+
+    function cancelJob(path) {
+        root.send({
+            "c": "canceljob",
+            "path": path
         });
     }
 
@@ -456,6 +517,7 @@ Singleton {
         command: ["python3", Qt.resolvedUrl("lucidprefs/kdeconnect-bridge.py").toString().replace("file://", "")]
         onExited: (code) => {
             root.running = false;
+            root.jobs = [];
             if (root.active && code !== 0)
                 root.lastError = I18n.tr("the KDE Connect bridge stopped (code %1)", code);
 
@@ -477,6 +539,14 @@ Singleton {
                         root.lastSentAt = Date.now();
                         return ;
                     }
+                    if (d.t === "jobs") {
+                        root.jobs = d.jobs || [];
+                        return ;
+                    }
+                    if (d.t === "job_done") {
+                        root.jobFinished(d.fileName || "", d.errorCode || 0, d.errorMessage || "");
+                        return ;
+                    }
                     if (d.t !== "state")
                         return ;
 
@@ -484,6 +554,7 @@ Singleton {
                     root.running = !!d.running;
                     root.selfId = d.selfId || "";
                     root.selfName = d.selfName || "";
+                    root.defaultDest = d.defaultDest || "";
                     root.backends = d.backends || [];
                     root.requests = d.requests || [];
                     root.devices = d.devices || [];

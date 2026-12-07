@@ -1,4 +1,5 @@
 import QtQuick
+import Quickshell.Io
 import qs
 import qs.lucidui
 
@@ -8,10 +9,13 @@ Column {
     required property var dev
 
     property string draft: ""
+    property string pickDevId: ""
 
     readonly property var battery: detail.dev.battery
     readonly property var sig: detail.dev.signal
     readonly property var sftp: detail.dev.sftp
+    readonly property string destPath: KdeConnect.deviceDest(detail.dev)
+    readonly property bool customDest: !!(detail.dev.share && detail.dev.share.custom)
     readonly property bool sentRecently: KdeConnect.lastSentAt > 0 && Date.now() - KdeConnect.lastSentAt < 8000
 
     function has(name) {
@@ -152,21 +156,47 @@ Column {
             enabled: detail.has("kdeconnect_share")
             disabledReason: I18n.tr("This device has file sharing turned off.")
 
+            M3Button {
+                variant: "filled"
+                enabled: detail.has("kdeconnect_share")
+                text: I18n.tr("Choose files…")
+                onClicked: KdeConnect.pickFiles(detail.dev.id, I18n.tr("Send to %1", detail.dev.name))
+            }
+
+        }
+
+        SettingRow {
+            title: I18n.tr("Where files arrive")
+            description: KdeConnect.prettyPath(detail.destPath)
+            enabled: detail.has("kdeconnect_share")
+            disabledReason: I18n.tr("This device has file sharing turned off.")
+
             Row {
-                spacing: Theme.dp(10)
+                spacing: Theme.dp(8)
 
                 M3Button {
-                    variant: "filled"
+                    variant: "text"
+                    visible: detail.customDest
                     enabled: detail.has("kdeconnect_share")
-                    text: I18n.tr("Choose files…")
-                    onClicked: KdeConnect.pickFiles(detail.dev.id, I18n.tr("Send to %1", detail.dev.name))
+                    text: I18n.tr("Reset")
+                    onClicked: KdeConnect.setDest(detail.dev.id, "")
                 }
 
                 M3Button {
                     variant: "text"
-                    enabled: detail.has("kdeconnect_share")
-                    text: I18n.tr("Where files arrive")
+                    enabled: detail.has("kdeconnect_share") && detail.destPath !== ""
+                    text: I18n.tr("Open")
                     onClicked: KdeConnect.openDest(detail.dev.id)
+                }
+
+                M3Button {
+                    text: folderPicker.running ? I18n.tr("Choosing…") : I18n.tr("Change…")
+                    enabled: detail.has("kdeconnect_share") && !folderPicker.running
+                    onClicked: {
+                        detail.pickDevId = detail.dev.id;
+                        folderPicker.command = ["python3", Qt.resolvedUrl("pickfile.py").toString().replace("file://", ""), "--directory", "--title", I18n.tr("Save received files to"), "--file", detail.destPath];
+                        folderPicker.running = true;
+                    }
                 }
 
             }
@@ -421,6 +451,21 @@ Column {
 
             }
 
+        }
+
+    }
+
+    Process {
+        id: folderPicker
+
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const dir = this.text.trim();
+                if (dir === "" || detail.pickDevId === "")
+                    return ;
+
+                KdeConnect.setDest(detail.pickDevId, dir === KdeConnect.defaultDest ? "" : dir);
+            }
         }
 
     }

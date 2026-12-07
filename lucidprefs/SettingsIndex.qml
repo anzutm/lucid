@@ -36,7 +36,7 @@ Item {
         "sound": "audio volume speakers headphones microphone system sounds chime beep usb charger camera",
         "network": "internet ethernet wired wireless",
         "bluetooth": "pair headphones airpods",
-        "kdeconnect": "kde connect android",
+        "kdeconnect": "kde connect android drop transfer receive folder share",
         "notifications": "dnd popups toast usb camera",
         "idle": "lock suspend screen off timeout hypridle aod always on ambient standby burn-in",
         "datetime": "clock timezone time zone units metric imperial celsius fahrenheit mph km/h calendar calendars ical ics webcal subscribe google outlook icloud events",

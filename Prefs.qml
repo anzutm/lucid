@@ -1385,6 +1385,7 @@ Singleton {
     // while two or more are ticked
     property alias audioCombine: s.audioCombine
     property alias kdeConnectEnabled: s.kdeConnectEnabled
+    property alias kdeConnectClockDrop: s.kdeConnectClockDrop
     property alias updateCheck: s.updateCheck
     // the newest commit on main, offered for install before it is a release
     property alias updateBeta: s.updateBeta
@@ -1937,6 +1938,7 @@ Singleton {
         "audioMoveStreams": true,
         "audioCombine": "",
         "kdeConnectEnabled": true,
+        "kdeConnectClockDrop": true,
         "updateCheck": true,
         "updateBeta": false,
         "storageLowWarn": true,
@@ -2746,6 +2748,7 @@ Singleton {
             property bool audioMoveStreams: true
             property string audioCombine: ""
             property bool kdeConnectEnabled: true
+            property bool kdeConnectClockDrop: true
             property bool updateCheck: true
             property bool updateBeta: false
             property bool storageLowWarn: true

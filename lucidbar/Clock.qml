@@ -12,16 +12,24 @@ BarPill {
 
     property string tab: "today"
     property bool tabSwitching: false
+    property bool dragOpening: false
     property date now: Loc.now()
     readonly property var headline: Chrono.headline
     readonly property var wx: WeatherSource.report
-    readonly property var tabs: [
-        { "key": "today", "label": I18n.tr("Today"), "icon": "wb_sunny" },
-        { "key": "calendar", "label": I18n.tr("Calendar"), "icon": "calendar_month" },
-        { "key": "timer", "label": I18n.tr("Timer"), "icon": "hourglass_top" },
-        { "key": "stopwatch", "label": I18n.tr("Stopwatch"), "icon": "timer" },
-        { "key": "world", "label": I18n.tr("World"), "icon": "public" }
-    ]
+    readonly property bool showDrop: KdeConnect.active && Prefs.kdeConnectClockDrop
+    readonly property var tabs: {
+        const list = [
+            { "key": "today", "label": I18n.tr("Today"), "icon": "wb_sunny" },
+            { "key": "calendar", "label": I18n.tr("Calendar"), "icon": "calendar_month" },
+            { "key": "timer", "label": I18n.tr("Timer"), "icon": "hourglass_top" },
+            { "key": "stopwatch", "label": I18n.tr("Stopwatch"), "icon": "timer" },
+            { "key": "world", "label": I18n.tr("World"), "icon": "public" }
+        ];
+        if (root.showDrop)
+            list.push({ "key": "drop", "label": I18n.tr("Drop"), "icon": "smartphone" });
+
+        return list;
+    }
     readonly property int tabIndex: {
         for (var i = 0; i < root.tabs.length; i++) {
             if (root.tabs[i].key === root.tab)
@@ -66,7 +74,7 @@ BarPill {
     }
 
     function openTab(t) {
-        root.tab = t;
+        root.tab = (t === "drop" && !root.showDrop) ? "today" : t;
         root.expanded = true;
     }
 
@@ -77,18 +85,26 @@ BarPill {
 
     shown: Prefs.barHas("clock")
     compactWidth: compactRow.implicitWidth + Theme.barDp(30)
-    panelWidth: Math.min(Theme.dp(720), root.screenW - Theme.dp(34))
+    panelWidth: Math.min(Theme.dp(root.showDrop ? 760 : 720), root.screenW - Theme.dp(34))
     panelHeight: Math.min(root.screenH - Theme.dp(60), root.pad + tabsBar.height + Theme.dp(10) + Theme.dp(404) + root.pad)
     expandedRadius: Theme.shapeXl
     compactCollapseScale: 0.9
+    // Keep HyprlandFocusGrab off while a Wayland drag-and-drop is entering the pill/panel
+    focusGrabs: !root.dragOpening && !dropPage.dragging
     // a reminder going off rides the pill's alt surface
     altOpen: Agenda.firing !== null && !root.expanded
     altWidth: Theme.dp(340)
     altHeight: Theme.dp(76)
-    onExpandedChanged: {
-        if (!root.expanded)
-            tabResetTimer.restart();
+    onShowDropChanged: {
+        if (!root.showDrop && root.tab === "drop")
+            root.tab = "today";
 
+    }
+    onExpandedChanged: {
+        if (!root.expanded) {
+            root.dragOpening = false;
+            tabResetTimer.restart();
+        }
     }
 
     Timer {
@@ -117,9 +133,48 @@ BarPill {
         }
     }
 
+    Timer {
+        id: dragFocusTimer
+
+        interval: 450
+        onTriggered: {
+            if (!pillDropArea.containsDrag && !dropPage.dragging)
+                root.dragOpening = false;
+        }
+    }
+
     // the "clock" ipc target lives in shell.qml, which can have a bar per display
 
     compactContent: [
+        DropArea {
+            id: pillDropArea
+
+            anchors.fill: parent
+            z: 20
+            enabled: root.showDrop
+            onEntered: (drag) => {
+                if (!root.showDrop || (!drag.hasUrls && !drag.hasText)) {
+                    drag.accepted = false;
+                    return;
+                }
+                drag.accepted = true;
+                dragFocusTimer.stop();
+                root.dragOpening = true;
+                tabResetTimer.stop();
+                if (!root.expanded) {
+                    root.tab = "drop";
+                    root.expanded = true;
+                } else if (root.tab !== "drop") {
+                    root.showTab("drop");
+                }
+            }
+            onExited: dragFocusTimer.restart()
+            onDropped: (drop) => {
+                if (dropPage.handleDrop(drop))
+                    drop.acceptProposedAction();
+                dragFocusTimer.restart();
+            }
+        },
         Row {
             id: compactRow
 
@@ -186,6 +241,54 @@ BarPill {
                     onClicked: Capture.hidden ? Capture.showRequested() : Quickshell.execDetached(["qs", "ipc", "call", "snap", "video"])
                 }
 
+            }
+
+            // Live KDE Connect file transfer progress chip (Dynamic Island style)
+            Rectangle {
+                id: transferChip
+
+                readonly property var j: KdeConnect.activeJob
+
+                visible: root.showDrop && transferChip.j !== null
+                anchors.verticalCenter: parent.verticalCenter
+                width: trRow.implicitWidth + Theme.barDp(16)
+                height: Theme.barDp(24)
+                radius: Theme.barDp(12)
+                color: Theme.primaryContainer
+
+                Row {
+                    id: trRow
+
+                    anchors.centerIn: parent
+                    spacing: Theme.barDp(5)
+
+                    CircularProgress {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: Theme.barDp(15)
+                        height: Theme.barDp(15)
+                        thickness: 2.5
+                        wavy: false
+                        value: transferChip.j ? Math.max(0.04, Math.min(1, (transferChip.j.percent || 0) / 100.0)) : 0
+                        color: Theme.fgPrimaryContainer
+                        trackColor: Theme.alpha(Theme.fgPrimaryContainer, 0.25)
+                    }
+
+                    LText {
+                        anchors.verticalCenter: parent.verticalCenter
+                        role: "labelLarge"
+                        size: Theme.barType("labelLarge")
+                        weight: 660
+                        tabular: true
+                        color: Theme.fgPrimaryContainer
+                        text: transferChip.j ? ((transferChip.j.percent || 0) + "%") : ""
+                    }
+                }
+
+                MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.openTab("drop")
+                }
             }
 
             // whatever is counting down, or up
@@ -724,6 +827,22 @@ BarPill {
                         height: viewport.height
                         host: root
                         visible: root.tabIndex === 4 || root.tabSwitching
+                    }
+
+                    ClockDrop {
+                        id: dropPage
+
+                        x: 5 * viewport.width
+                        width: viewport.width
+                        height: viewport.height
+                        host: root
+                        visible: root.showDrop && (root.tabIndex === 5 || root.tabSwitching)
+                        onDraggingChanged: {
+                            if (dragging)
+                                dragFocusTimer.stop();
+                            else
+                                dragFocusTimer.restart();
+                        }
                     }
 
                 }
