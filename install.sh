@@ -518,6 +518,12 @@ if [[ -x "$SHELL_DIR/lucidprint/print" ]]; then
     "$SHELL_DIR/lucidprint/print" --install && say "  print -> app launcher"
 fi
 
+# care, the CachyOS & Btrfs maintenance hub, the same way
+if [[ -x "$SHELL_DIR/lucidcare/care" ]]; then
+    "$SHELL_DIR/lucidcare/care" --quit-if-idle || true
+    "$SHELL_DIR/lucidcare/care" --install && say "  care -> app launcher"
+fi
+
 # the settings window is part of the shell's own process, so it carries
 # quickshell's app id and can't have one of its own. a desktop entry is found by
 # that id and yours wins over the system's, so this one is what names it and gives

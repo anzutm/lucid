@@ -1,0 +1,116 @@
+#!/usr/bin/env bash
+# care — opens LucidCare, CachyOS & Btrfs maintenance hub for Lucid.
+# Single-instance via Quickshell IPC; lingers 5 minutes after closing.
+#
+#   care [overview|btrfs|system|cleaner]   open window, optionally on a specific tab
+#   care --dev [page]                      run in foreground with hot-reload & logs
+#   care --check [--notify]                run one-shot health check (optional notification)
+#   care --install                         install lucid.care.desktop launcher entry
+#   care --quit                            stop the running instance
+#   care --quit-if-idle                    stop only if the window is closed
+
+set -u
+
+here=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")
+qs_dir="${XDG_CONFIG_HOME:-$HOME/.config}/quickshell"
+entry="$qs_dir/care.qml"
+data="${XDG_DATA_HOME:-$HOME/.local/share}"
+apps="$data/applications"
+
+# Wayland app_id for Hyprland rules, dock matching, and window activation.
+export QS_APP_ID=lucid.care
+
+if [[ ! -e "$entry" ]]; then
+    echo "care: $entry not found. Ensure symlinks to ~/.config/quickshell are set up." >&2
+    exit 1
+fi
+
+running() {
+    qs ipc -p "$entry" call -- care count &>/dev/null
+}
+
+install_entry() {
+    mkdir -p "$apps"
+    cat > "$apps/lucid.care.desktop" <<DESKTOP
+[Desktop Entry]
+Type=Application
+Name=LucidCare
+GenericName=System & Btrfs Maintenance
+Comment=CachyOS, Btrfs Snapper, Hybrid GPU monitor, and system cleaner for Lucid
+Exec="$here/care"
+Icon=$here/care.svg
+Terminal=false
+Categories=System;Monitor;
+Keywords=cachyos;btrfs;snapper;gpu;nvidia;pacnew;cleaner;maintenance;health;lucid;
+StartupNotify=true
+StartupWMClass=lucid.care
+Actions=overview;btrfs;system;cleaner;
+
+[Desktop Action overview]
+Name=Overview & GPU
+Exec="$here/care" overview
+
+[Desktop Action btrfs]
+Name=Btrfs & Snapper
+Exec="$here/care" btrfs
+
+[Desktop Action system]
+Name=System & .pacnew
+Exec="$here/care" system
+
+[Desktop Action cleaner]
+Name=Storage & Cleaner
+Exec="$here/care" cleaner
+DESKTOP
+    update-desktop-database -q "$apps" 2>/dev/null || true
+    echo "Installed $apps/lucid.care.desktop"
+}
+
+page=""
+dev_mode=0
+check_mode=0
+notify_flag=""
+for arg in "$@"; do
+    case "$arg" in
+        --install) install_entry; exit 0 ;;
+        --quit) exec qs kill -p "$entry" ;;
+        --quit-if-idle)
+            open=$(qs ipc -p "$entry" call -- care count 2>/dev/null) || exit 0
+            if [[ "$open" == "0" ]]; then
+                qs kill -p "$entry" >/dev/null
+            fi
+            exit 0
+            ;;
+        --check) check_mode=1 ;;
+        --notify) notify_flag="--notify" ;;
+        --dev) dev_mode=1 ;;
+        --help|-h) sed -n '2,11s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"; exit 0 ;;
+        overview|btrfs|system|cleaner) page="$arg" ;;
+        *) echo "care: unknown argument '$arg'" >&2; exit 2 ;;
+    esac
+done
+
+if [[ "$check_mode" -eq 1 ]]; then
+    exec python3 "$here/cared.py" --check $notify_flag
+fi
+
+if [[ "$dev_mode" -eq 1 ]]; then
+    qs kill -p "$entry" &>/dev/null || true
+    CARE_DEV=1 CARE_EXIT_ON_CLOSE=1 CARE_PAGE="$page" exec qs -p "$entry" -n
+fi
+
+# Prevent duplicate instances on rapid double-clicks
+exec 9>"${XDG_RUNTIME_DIR:-/tmp}/lucid-care.lock"
+flock -w 10 9 || true
+
+if running; then
+    exec qs ipc -p "$entry" call -- care open "$page" 9>&- >/dev/null
+fi
+
+CARE_PAGE="$page" qs -p "$entry" -n -d 9>&- &>/dev/null
+
+for _ in $(seq 60); do
+    running && exit 0
+    sleep 0.1
+done
+exit 0
