@@ -10,8 +10,8 @@ Item {
     required property var win
     property bool shown: false
     property bool loaded: false
-    property bool historyMode: false
-    property bool startupMode: false
+    property string viewMode: "installed"
+    readonly property bool historyMode: viewMode === "history"
     property bool guiOnly: true
     property bool busy: false
     property bool removing: false
@@ -49,7 +49,8 @@ Item {
         return Math.max(1, Math.round(bytes / 1024)) + " KiB";
     }
     function refreshCurrent() {
-        if (startupMode) startupView.refresh();
+        if (viewMode === "startup") startupView.refresh();
+        else if (viewMode === "defaults") defaultsView.refresh();
         else refresh();
     }
     function previewRemove(item) {
@@ -91,17 +92,59 @@ Item {
                 win.toast((res && (res.detail || res.error)) || "Gagal memuat aplikasi");
         });
     }
-    onShownChanged: if (shown && !loaded) { loaded = true; refresh(); }
-    Component.onCompleted: if (shown && !loaded) { loaded = true; refresh(); }
+    onShownChanged: if (shown && app && !loaded) { loaded = true; refresh(); }
+    Component.onCompleted: if (shown && app && !loaded) { loaded = true; refresh(); }
+
+    ButtonGroup {
+        id: tabs
+        anchors.top: parent.top
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.margins: Theme.dp(20)
+        size: "s"
+        equalWidth: false
+        options: [
+            { key: "installed", label: "Terpasang" },
+            { key: "history", label: "Riwayat" },
+            { key: "startup", label: "Startup" },
+            { key: "defaults", label: "Aplikasi bawaan" }
+        ]
+        current: page.viewMode
+        function select(key) {
+            page.viewMode = key;
+            page.selected = null;
+        }
+        function move(delta) {
+            const i = options.findIndex(option => option.key === current);
+            select(options[(i + delta + options.length) % options.length].key);
+        }
+        onPicked: key => select(key)
+        activeFocusOnTab: true
+        Keys.onLeftPressed: move(-1)
+        Keys.onRightPressed: move(1)
+    }
 
     StartupPage {
         id: startupView
-        anchors.fill: parent
-        visible: page.startupMode
+        anchors.top: tabs.bottom
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        visible: page.viewMode === "startup"
         app: page.app
         win: page.win
-        onGoInstalled: { page.startupMode = false; page.historyMode = false; }
-        onGoHistory: { page.startupMode = false; page.historyMode = true; }
+    }
+
+    DefaultAppsPage {
+        id: defaultsView
+        anchors.top: tabs.bottom
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        visible: page.viewMode === "defaults"
+        active: visible && page.shown
+        app: page.app
+        win: page.win
     }
 
     Connections {
@@ -110,30 +153,13 @@ Item {
     }
 
     Column {
-        anchors.fill: parent
+        anchors.top: tabs.bottom
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
         anchors.margins: Theme.dp(20)
         spacing: Theme.dp(12)
-        visible: !page.startupMode
-
-        ButtonGroup {
-            width: Math.min(parent.width, Theme.dp(340))
-            size: "s"
-            equalWidth: false
-            options: [
-                { key: "installed", label: "Terpasang" },
-                { key: "history", label: "Riwayat" },
-                { key: "startup", label: "Startup" }
-            ]
-            current: page.startupMode ? "startup" : page.historyMode ? "history" : "installed"
-            onPicked: key => {
-                page.startupMode = key === "startup";
-                page.historyMode = key === "history";
-                page.selected = null;
-            }
-            activeFocusOnTab: true
-            Keys.onLeftPressed: { if (page.startupMode) page.startupMode = false; else page.historyMode = false; }
-            Keys.onRightPressed: { if (page.historyMode) page.startupMode = true; else page.historyMode = true; }
-        }
+        visible: page.viewMode === "installed" || page.historyMode
 
         Item {
             width: parent.width
@@ -337,7 +363,7 @@ Item {
     }
 
     Rectangle {
-        visible: page.selected !== null && !page.historyMode
+        visible: page.selected !== null && page.viewMode === "installed"
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom

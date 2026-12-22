@@ -6,12 +6,16 @@ import configparser
 from datetime import datetime
 import hashlib
 import json
+import os
 from pathlib import Path
 import platform
 import re
 import shlex
 import shutil
 import subprocess
+import tempfile
+import threading
+import uuid
 from typing import Any
 
 
@@ -34,7 +38,7 @@ def size_bytes(label: str) -> int:
     return round(amount * factor ** power)
 
 
-def desktop_entries() -> tuple[dict[str, dict[str, str]], dict[str, dict[str, str]]]:
+def desktop_entries(include_no_display: bool = False) -> tuple[dict[str, dict[str, str]], dict[str, dict[str, str]]]:
     by_path: dict[str, dict[str, str]] = {}
     by_id: dict[str, dict[str, str]] = {}
     roots = [Path("/usr/share/applications"), Path("/usr/local/share/applications")]
@@ -50,7 +54,8 @@ def desktop_entries() -> tuple[dict[str, dict[str, str]], dict[str, dict[str, st
                 parser.optionxform = str
                 parser.read(path, encoding="utf-8")
                 entry = parser["Desktop Entry"]
-                if entry.get("Type") != "Application" or entry.get("NoDisplay", "").lower() == "true":
+                if (entry.get("Type") != "Application" or
+                        (not include_no_display and entry.get("NoDisplay", "").lower() == "true")):
                     continue
                 item = {"name": entry.get("Name", path.stem), "icon": entry.get("Icon", ""),
                         "desktop": str(path), "exec": entry.get("Exec", ""),
@@ -381,3 +386,181 @@ def uninstall(item_id: str, source: str, scope: str, token: str) -> dict[str, An
         detail = (result.stderr or result.stdout).strip().splitlines()
         return {"ok": False, "detail": detail[-1] if detail else "Autentikasi dibatalkan atau penghapusan gagal."}
     return {"ok": True, "removed": preview["targets"]}
+
+
+# Use separate MIME types even when they look similar in the UI. Selecting an
+# MP4 handler must not silently change MKV, or HTTPS change HTTP.
+DEFAULT_TYPES = (
+    ("video/mp4", "Video MP4", ".mp4"),
+    ("video/x-matroska", "Video Matroska", ".mkv"),
+    ("video/webm", "Video WebM", ".webm"),
+    ("audio/mpeg", "Audio MP3", ".mp3"),
+    ("audio/flac", "Audio FLAC", ".flac"),
+    ("audio/x-wav", "Audio WAV", ".wav"),
+    ("image/jpeg", "Gambar JPEG", ".jpg, .jpeg"),
+    ("image/png", "Gambar PNG", ".png"),
+    ("image/webp", "Gambar WebP", ".webp"),
+    ("image/svg+xml", "Gambar SVG", ".svg"),
+    ("application/pdf", "Dokumen PDF", ".pdf"),
+    ("text/plain", "Teks biasa", ".txt"),
+    ("application/zip", "Arsip ZIP", ".zip"),
+    ("application/vnd.rar", "Arsip RAR", ".rar"),
+    ("application/x-7z-compressed", "Arsip 7z", ".7z"),
+    ("application/gzip", "Arsip gzip", ".gz"),
+    ("text/html", "Berkas HTML", ".html"),
+    ("x-scheme-handler/http", "Tautan HTTP", "http://"),
+    ("x-scheme-handler/https", "Tautan HTTPS", "https://"),
+    ("x-scheme-handler/mailto", "Tautan email", "mailto:"),
+    ("inode/directory", "Folder", ""),
+)
+DEFAULT_MIMES = {row[0] for row in DEFAULT_TYPES}
+
+
+def gio_mime(mime: str, desktop_id: str = "") -> subprocess.CompletedProcess[str]:
+    args = ["gio", "mime", mime]
+    if desktop_id:
+        args.append(desktop_id)
+    return subprocess.run(args, capture_output=True, text=True, timeout=5,
+                          env={**os.environ, "LC_ALL": "C"}, check=False)
+
+
+def mime_handlers(mime: str) -> tuple[str, list[str]]:
+    result = gio_mime(mime)
+    if result.returncode != 0:
+        raise RuntimeError(result.stderr.strip() or f"Gagal membaca {mime}")
+    active = ""
+    candidates: list[str] = []
+    for line in result.stdout.splitlines():
+        if line.startswith("Default application for "):
+            active = line.rsplit(": ", 1)[-1].strip()
+            candidates.append(active)
+        elif line[:1].isspace() and line.strip().endswith(".desktop"):
+            candidates.append(line.strip())
+    return active, list(dict.fromkeys(candidates))
+
+
+def default_apps() -> dict[str, Any]:
+    _, desktop_ids = desktop_entries(include_no_display=True)
+    rows = []
+    try:
+        for mime, label, extensions in DEFAULT_TYPES:
+            active, candidates = mime_handlers(mime)
+            choices = []
+            for desktop_id in candidates:
+                metadata = desktop_ids.get(desktop_id.removesuffix(".desktop"), {})
+                choices.append({"id": desktop_id, "name": metadata.get("name", desktop_id),
+                                "icon": local_icon(metadata.get("icon", ""))})
+            rows.append({"mime": mime, "label": label, "extensions": extensions,
+                         "active": active, "choices": choices})
+    except (OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
+        return {"ok": False, "detail": str(exc)}
+    return {"ok": True, "items": rows}
+
+
+def set_default_app(mime: str, desktop_id: str, previous: str) -> dict[str, Any]:
+    if mime not in DEFAULT_MIMES:
+        return {"ok": False, "detail": "Jenis berkas tidak didukung"}
+    try:
+        active, candidates = mime_handlers(mime)
+        if desktop_id not in candidates:
+            return {"ok": False, "detail": "Aplikasi tidak terdaftar untuk jenis berkas ini"}
+        if active == desktop_id:
+            return {"ok": True, "active": active}
+        if active != previous:
+            return {"ok": False, "detail": "Aplikasi bawaan berubah. Segarkan daftar dan tinjau ulang."}
+        result = gio_mime(mime, desktop_id)
+        if result.returncode != 0:
+            return {"ok": False, "detail": result.stderr.strip() or "Gagal menyimpan aplikasi bawaan"}
+        verified, _ = mime_handlers(mime)
+        if verified != desktop_id:
+            return {"ok": False, "detail": "Desktop masih memilih aplikasi lain untuk jenis berkas ini"}
+        return {"ok": True, "active": verified}
+    except (OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
+        return {"ok": False, "detail": str(exc)}
+
+
+class DefaultAppChanges:
+    """Apply one confirmed change and retain the exact previous user associations."""
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.undo_record: tuple[str, Path, bytes | None, bytes | None] | None = None
+
+    @staticmethod
+    def read(path: Path) -> bytes | None:
+        try:
+            return path.read_bytes()
+        except FileNotFoundError:
+            return None
+
+    @staticmethod
+    def restore(path: Path, data: bytes | None) -> None:
+        if data is None:
+            path.unlink(missing_ok=True)
+            return
+        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as file:
+            temp = Path(file.name)
+            try:
+                file.write(data)
+                file.close()
+                temp.replace(path)
+            finally:
+                temp.unlink(missing_ok=True)
+
+    def apply(self, changes: Any, desktop_id: str) -> dict[str, Any]:
+        with self.lock:
+            if not isinstance(changes, list) or not changes or len(changes) > len(DEFAULT_TYPES):
+                return {"ok": False, "detail": "Tidak ada jenis berkas untuk diubah"}
+            types = {}
+            for item in changes:
+                if not isinstance(item, dict) or not isinstance(item.get("mime"), str):
+                    return {"ok": False, "detail": "Daftar jenis berkas tidak valid"}
+                mime = item["mime"]
+                previous = item.get("previous")
+                if mime not in DEFAULT_MIMES or mime in types or not isinstance(previous, str):
+                    return {"ok": False, "detail": "Daftar jenis berkas tidak valid"}
+                types[mime] = previous
+
+            path = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "mimeapps.list"
+            if path.is_symlink():
+                return {"ok": False, "detail": "Berkas asosiasi pengguna berupa tautan dan tidak dapat diurungkan dengan aman."}
+            try:
+                skipped = []
+                wanted = {}
+                for mime, previous in types.items():
+                    active, candidates = mime_handlers(mime)
+                    if active != previous:
+                        return {"ok": False, "detail": "Aplikasi bawaan berubah. Segarkan dan tinjau ulang."}
+                    if desktop_id not in candidates:
+                        skipped.append(mime)
+                    elif active != desktop_id:
+                        wanted[mime] = previous
+                if not wanted:
+                    return {"ok": True, "changed": [], "skipped": skipped}
+                before = self.read(path)
+                for mime, previous in wanted.items():
+                    result = set_default_app(mime, desktop_id, previous)
+                    if not result["ok"]:
+                        if self.read(path) != before:
+                            self.restore(path, before)
+                        return result
+                after = self.read(path)
+                token = uuid.uuid4().hex
+                self.undo_record = (token, path, before, after)
+                return {"ok": True, "token": token, "changed": list(wanted), "skipped": skipped}
+            except (OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
+                return {"ok": False, "detail": str(exc)}
+
+    def undo(self, token: str) -> dict[str, Any]:
+        with self.lock:
+            if self.undo_record is None or self.undo_record[0] != token:
+                return {"ok": False, "detail": "Perubahan ini sudah tidak bisa diurungkan"}
+            _, path, before, after = self.undo_record
+            try:
+                if path.is_symlink() or self.read(path) != after:
+                    return {"ok": False, "detail": "Asosiasi berubah sejak terakhir disimpan. Pengurungan dibatalkan."}
+                self.restore(path, before)
+                self.undo_record = None
+                return {"ok": True}
+            except OSError as exc:
+                return {"ok": False, "detail": str(exc)}

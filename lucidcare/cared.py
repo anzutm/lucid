@@ -1608,6 +1608,7 @@ class CareDaemon:
         self.btrfs = BtrfsManager()
         self.system = SystemManager()
         self.cleaner = CleanerManager()
+        self.default_app_changes = care_apps.DefaultAppChanges()
         self.active = False
         self._stop = threading.Event()
         self._wake = threading.Event()
@@ -1728,6 +1729,20 @@ class CareDaemon:
 
         if op == "apps_overview":
             self._run_async(req_id, self._op_apps_overview)
+            return None
+
+        if op == "apps_defaults":
+            self._run_async(req_id, care_apps.default_apps)
+            return None
+
+        if op == "apps_set_defaults":
+            desktop_id = str(req.get("desktop", ""))
+            self._run_async(req_id, lambda: self.default_app_changes.apply(req.get("changes"), desktop_id))
+            return None
+
+        if op == "apps_undo_defaults":
+            token = str(req.get("token", ""))
+            self._run_async(req_id, lambda: self.default_app_changes.undo(token))
             return None
 
         if op == "apps_uninstall_preview":

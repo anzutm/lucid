@@ -30,6 +30,8 @@
    - Detail paket memuat sumber, tanggal pemasangan bila tersedia, deskripsi, dan launcher. Sebelum uninstall paket terkelola, LucidCare menampilkan daftar paket yang akan dihapus. Autentikasi memakai dialog polkit bila perlu, lalu daftar diperbarui setelah selesai. Instalasi manual mandiri di `~/.local/bin` atau AppImage di `~/Applications` dapat dihapus dengan memindahkan launcher, program, dan ikon miliknya ke Trash setelah meninjau daftar berkas. Pengaturan dan data login tetap tersimpan. Launcher manual lain menyediakan tombol lokasi, dan peringatan ditampilkan bila arsitektur binari berbeda. Paket foreign ditandai `AUR/Foreign` karena pacman tidak membedakan paket AUR dari paket lokal.
    - Subhalaman Startup memakai sumber yang sama dengan Lucid Settings: aplikasi Hyprland yang dibuka saat login dan entri XDG autostart. Aplikasi bisa ditambahkan dari daftar terpasang, dimatikan, diaktifkan, atau dihapus dari startup. Entri XDG sistem dinonaktifkan lewat salinan pengguna tanpa mengubah berkas sistem. Status XDG global ditampilkan dan bisa diatur bila sesi desktop tidak menjalankannya sendiri. Perubahan startup berlaku saat login berikutnya.
 
+   - Aplikasi bawaan menampilkan handler desktop untuk format umum dan tautan. Pilihan yang didukung ditentukan oleh GIO. Perubahan disimpan untuk jenis yang dipilih di profil pengguna.
+
 ---
 
 ## Cara Menjalankan

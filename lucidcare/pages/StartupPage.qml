@@ -8,8 +8,6 @@ Item {
     id: page
     required property var app
     required property var win
-    signal goInstalled()
-    signal goHistory()
     property bool adding: false
     property string query: ""
     property string sourceFilter: "all"
@@ -84,24 +82,6 @@ Item {
         anchors.fill: parent
         anchors.margins: Theme.dp(20)
         spacing: Theme.dp(12)
-
-        ButtonGroup {
-            width: Math.min(parent.width, Theme.dp(340))
-            size: "s"
-            equalWidth: false
-            options: [
-                { key: "installed", label: "Terpasang" },
-                { key: "history", label: "Riwayat" },
-                { key: "startup", label: "Startup" }
-            ]
-            current: "startup"
-            onPicked: key => {
-                if (key === "installed") page.goInstalled();
-                else if (key === "history") page.goHistory();
-            }
-            activeFocusOnTab: true
-            Keys.onLeftPressed: page.goHistory()
-        }
 
         Item {
             width: parent.width
