@@ -9,6 +9,7 @@ Rectangle {
     property var igpu: null
     property var dgpu: null
 
+    readonly property bool hasVram: dgpuAwake && dgpu.vramTotalMb > 0 && typeof dgpu.vramUsedMb === "number"
     readonly property bool dgpuPresent: !!(dgpu && dgpu.present)
     readonly property bool dgpuAwake: !!(dgpu && dgpu.awake)
     readonly property bool dgpuHighPower: dgpuAwake && (dgpu.pstate === "P0" || dgpu.pstate === "P1" || dgpu.pstate === "P2")
@@ -36,7 +37,7 @@ Rectangle {
         if (!dgpuPresent)
             return "dGPU tidak terdeteksi";
         if (!dgpuAwake)
-            return "D3cold • Tidur (0 W)";
+            return "Hemat daya";
         const w = (dgpu.watts !== null && dgpu.watts !== undefined) ? (" • " + dgpu.watts.toFixed(1) + " W") : "";
         return (dgpu.pstate || "Aktif") + w;
     }
@@ -88,7 +89,7 @@ Rectangle {
                     LText {
                         role: "titleMedium"
                         weight: 620
-                        text: "Hybrid Graphics (iGPU + dGPU)"
+                        text: "Grafis hibrida"
                     }
 
                     LText {
@@ -96,7 +97,7 @@ Rectangle {
                         color: Theme.subtext
                         text: dgpuAwake && dgpu.driver
                               ? ("Driver NVIDIA " + dgpu.driver + " • Runtime PM: " + (dgpu.runtimeStatus || "active"))
-                              : "Pantau status Intel Iris Xe & NVIDIA dGPU tanpa membangunkan D3cold"
+                              : "Intel Iris Xe dan NVIDIA"
                     }
                 }
             }
@@ -135,13 +136,16 @@ Rectangle {
         }
 
         // Two-column iGPU & dGPU metrics
-        Row {
+        Grid {
             width: parent.width
-            spacing: Theme.dp(12)
+            columns: width >= Theme.dp(680) ? 2 : 1
+            columnSpacing: Theme.dp(12)
+            rowSpacing: Theme.dp(12)
+            readonly property real cardWidth: columns === 2 ? (width - columnSpacing) / 2 : width
 
             // Intel iGPU sub-card
             Rectangle {
-                width: (parent.width - Theme.dp(12)) / 2
+                width: parent.cardWidth
                 height: igpuCol.implicitHeight + Theme.dp(24)
                 radius: Theme.shapeMd
                 color: Theme.surfaceContainer
@@ -167,29 +171,22 @@ Rectangle {
                     }
 
                     LText {
-                        role: "bodySmall"
-                        color: Theme.subtext
-                        tabular: true
-                        text: (igpu && igpu.present)
-                              ? ("Clock: " + igpu.curMhz + " / " + igpu.maxMhz + " MHz (" + igpu.card + ")")
-                              : "Tidak terdeteksi di /sys/class/drm"
-                    }
-
-                    LinearProgress {
                         width: parent.width
-                        height: Theme.dp(6)
-                        thickness: Theme.dp(5)
-                        value: (igpu && igpu.present) ? (igpu.freqPct / 100.0) : 0
-                        color: Theme.primary
-                        trackColor: Theme.surfaceHighest
+                        wrapMode: Text.WordWrap
+                        role: "bodyMedium"
+                        tabular: true
+                        text: igpu && igpu.present && igpu.curMhz > 0
+                              ? "Frekuensi: " + igpu.curMhz + " MHz" +
+                                (igpu.maxMhz > 0 ? " · Maksimum " + igpu.maxMhz + " MHz" : "")
+                              : "Frekuensi tidak tersedia"
                     }
                 }
             }
 
             // NVIDIA dGPU sub-card
             Rectangle {
-                width: (parent.width - Theme.dp(12)) / 2
-                height: Math.max(igpuCol.implicitHeight, dgpuCol.implicitHeight) + Theme.dp(24)
+                width: parent.cardWidth
+                height: dgpuCol.implicitHeight + Theme.dp(24)
                 radius: Theme.shapeMd
                 color: Theme.surfaceContainer
 
@@ -202,48 +199,29 @@ Rectangle {
                     anchors.margins: Theme.dp(12)
                     spacing: Theme.dp(8)
 
-                    Item {
-                        width: parent.width
-                        height: Theme.dp(20)
-
-                        LText {
-                            anchors.left: parent.left
-                            anchors.verticalCenter: parent.verticalCenter
-                            role: "titleSmall"
-                            weight: 600
-                            elide: Text.ElideRight
-                            width: parent.width - Theme.dp(95)
-                            text: (dgpu && dgpu.name) ? dgpu.name : "NVIDIA dGPU"
-                        }
-
-                        LText {
-                            anchors.right: parent.right
-                            anchors.verticalCenter: parent.verticalCenter
-                            role: "labelMedium"
-                            tabular: true
-                            color: panel.dgpuAwake ? Theme.text : Theme.subtext
-                            text: panel.dgpuAwake
-                                  ? ((dgpu.tempC !== null ? (dgpu.tempC.toFixed(0) + "°C") : "—") + " • " + dgpu.utilPct + "%")
-                                  : "Idle"
-                        }
-                    }
-
                     LText {
-                        role: "bodySmall"
-                        color: Theme.subtext
-                        tabular: true
-                        text: panel.dgpuAwake
-                              ? ("VRAM: " + dgpu.vramUsedMb + " / " + dgpu.vramTotalMb + " MiB  •  State: " + dgpu.pstate)
-                              : "GPU sedang suspend (hemat daya aktif)"
+                        width: parent.width
+                        role: "titleSmall"
+                        elide: Text.ElideRight
+                        text: dgpu && dgpu.name ? dgpu.name : "GPU NVIDIA"
                     }
-
+                    LText {
+                        width: parent.width
+                        wrapMode: Text.WordWrap
+                        role: "bodyMedium"
+                        text: "Pemakaian GPU: " + (panel.dgpuAwake && typeof dgpu.utilPct === "number"
+                              ? dgpu.utilPct + "%" : "tidak tersedia")
+                    }
+                    LText {
+                        role: "bodyMedium"
+                        text: "VRAM: " + (panel.hasVram ? dgpu.vramUsedMb + " / " + dgpu.vramTotalMb + " MiB" : "tidak tersedia")
+                    }
                     LinearProgress {
+                        visible: panel.hasVram
                         width: parent.width
                         height: Theme.dp(6)
                         thickness: Theme.dp(5)
-                        value: (panel.dgpuAwake && dgpu.vramTotalMb > 0)
-                               ? (dgpu.vramUsedMb / dgpu.vramTotalMb)
-                               : 0
+                        value: panel.hasVram ? dgpu.vramUsedMb / dgpu.vramTotalMb : 0
                         color: panel.dgpuHighPower ? Theme.warning : Theme.primary
                         trackColor: Theme.surfaceHighest
                     }
@@ -273,7 +251,7 @@ Rectangle {
                 }
 
                 LText {
-                    visible: panel.dgpuHighPower && panel.dgpuProcs.length > 0
+                    visible: parent.width >= Theme.dp(650) && panel.dgpuHighPower && panel.dgpuProcs.length > 0
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
                     role: "labelSmall"
@@ -283,11 +261,13 @@ Rectangle {
             }
 
             LText {
+                width: parent.width
+                wrapMode: Text.WordWrap
                 visible: panel.dgpuProcs.length === 0
                 role: "bodySmall"
                 color: Theme.subtext
                 text: panel.dgpuAwake
-                      ? "Tidak ada aplikasi user yang tercatat memakai VRAM (dGPU mungkin aktif karena output monitor eksternal)."
+                      ? "Tidak ada aplikasi pengguna yang tercatat memakai VRAM (dGPU mungkin aktif karena output monitor eksternal)."
                       : "Tidak ada proses aktif — dGPU dalam mode hemat daya."
             }
 
@@ -303,10 +283,13 @@ Rectangle {
                     Row {
                         anchors.left: parent.left
                         anchors.leftMargin: Theme.dp(12)
+                        anchors.right: processStats.left
+                        anchors.rightMargin: Theme.dp(12)
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: Theme.dp(10)
 
                         Icon {
+                            id: processIcon
                             anchors.verticalCenter: parent.verticalCenter
                             name: "terminal"
                             size: Theme.dp(16)
@@ -317,7 +300,9 @@ Rectangle {
                             anchors.verticalCenter: parent.verticalCenter
                             role: "bodyMedium"
                             weight: 560
-                            text: modelData.name || "process"
+                            width: Math.min(implicitWidth, Math.max(0, parent.width - processIcon.width - processPid.width - parent.spacing * 2))
+                            elide: Text.ElideRight
+                            text: modelData.name || "Proses"
                         }
 
                         LText {
@@ -325,11 +310,13 @@ Rectangle {
                             role: "labelSmall"
                             tabular: true
                             color: Theme.subtext
+                            id: processPid
                             text: "PID " + modelData.pid
                         }
                     }
 
                     Row {
+                        id: processStats
                         anchors.right: parent.right
                         anchors.rightMargin: Theme.dp(12)
                         anchors.verticalCenter: parent.verticalCenter
@@ -357,7 +344,7 @@ Rectangle {
                             role: "labelMedium"
                             tabular: true
                             color: Theme.subtext
-                            text: "SM " + (modelData.smPct || 0) + "%"
+                            text: typeof modelData.smPct === "number" ? "SM " + modelData.smPct + "%" : "SM tidak tersedia"
                         }
 
                         LText {
@@ -365,9 +352,9 @@ Rectangle {
                             role: "labelMedium"
                             weight: 600
                             tabular: true
-                            width: Theme.dp(74)
+                            width: Math.max(Theme.dp(74), implicitWidth)
                             horizontalAlignment: Text.AlignRight
-                            text: (modelData.vramMb || 0) > 0 ? (modelData.vramMb + " MiB") : "Shared"
+                            text: (modelData.vramMb || 0) > 0 ? (modelData.vramMb + " MiB") : "Tidak tersedia"
                         }
                     }
                 }

@@ -1,7 +1,9 @@
 import QtQuick
+import QtQuick.Controls as Controls
 import qs
 import qs.lucidui
 import "../components"
+import "../components/BtrfsSnapshots.js" as Snapshots
 
 // Tab 2: Btrfs Storage, Subvolumes, Limine-Snapper Sync, and Snapper Snapshot Manager.
 Item {
@@ -13,7 +15,107 @@ Item {
 
     property bool _loadedOnce: false
     property string searchQuery: ""
-    property var _pendingDeleteSnap: null
+    property var pendingDelete: null
+    property var menuMembers: []
+    property var unlocked: ({})
+    property bool allocationOpen: false
+    property bool subvolumesOpen: false
+    property string syncState: ""
+    property real manualSyncTime: 0
+    readonly property real lastSyncTime: Math.max(manualSyncTime, b && b.lastLimineSync || 0)
+
+    onShownChanged: {
+        if (!shown) {
+            unlocked = {};
+            snapshotMenu.opened = false;
+        } else if (!_loadedOnce) {
+            _loadedOnce = true;
+            app.refreshBtrfs();
+        }
+    }
+
+    Connections {
+        target: page.app
+        function onBtrfsConfigChanged() {
+            page.unlocked = {};
+            snapshotMenu.opened = false;
+        }
+    }
+
+    function canDelete(members) {
+        return !app.btrfsBusy && members.length > 0 && members.every(s =>
+            s.number > 0 && !s.active && !s.default && (!s.important || unlocked[s.number]));
+    }
+
+    function askDelete(members) {
+        if (!canDelete(members))
+            return;
+        pendingDelete = { config: app.btrfsConfig, members: members };
+        showDialog(members.length === 2 ? "Hapus kedua snapshot?" : "Hapus snapshot?",
+                   members.map(s => "#" + s.number + " · " + (s.date || "Tanggal tidak tersedia") +
+                       "\n" + (s.description || "(tanpa deskripsi)")).join("\n\n") +
+                   "\n\nPenghapusan ini permanen.", true);
+    }
+
+    function confirmDelete() {
+        const request = pendingDelete;
+        pendingDelete = null;
+        if (!request || request.config !== app.btrfsConfig)
+            return;
+        const current = request.members.map(s => allSnaps.find(item =>
+            item.number === s.number && item.date === s.date && item.description === s.description));
+        if (current.some(s => !s) || !canDelete(current)) {
+            win.toast("Snapshot berubah atau terkunci. Segarkan daftar dan tinjau ulang.");
+            return;
+        }
+        const keys = Object.assign({}, unlocked);
+        current.forEach(s => delete keys[s.number]);
+        unlocked = keys;
+        const args = { config: request.config, number: current[0].number };
+        if (current.length === 2)
+            args.post = current[1].number;
+        runOp("snapper_delete", args, current.length === 2 ? "Kedua snapshot dihapus" :
+              "Snapshot #" + args.number + " dihapus");
+    }
+
+    function showDialog(title, message, danger) {
+        snapshotDialog.title = title;
+        snapshotDialog.message = message;
+        snapshotDialog.danger = danger;
+        snapshotDialog.open();
+    }
+
+    function showChanges(members) {
+        const title = "Perubahan #" + members[0].number + " → #" + members[1].number;
+        app.btrfsBusy = true;
+        showDialog(title, "Membaca daftar perubahan…", false);
+        app.call("snapper_changes", { config: app.btrfsConfig, pre: members[0].number, post: members[1].number }, res => {
+            app.btrfsBusy = false;
+            if (!snapshotDialog.opened || snapshotDialog.title !== title)
+                return;
+            snapshotDialog.message = res && res.ok
+                ? (res.count ? res.lines.join("\n") + (res.count > res.lines.length
+                    ? "\n\nMenampilkan " + res.lines.length + " dari " + res.count + " perubahan." : "") : "Tidak ada file yang berubah.")
+                : (res && res.detail || "Daftar perubahan tidak dapat dibaca.");
+        });
+    }
+
+    function syncLimine() {
+        if (app.btrfsBusy)
+            return;
+        syncState = "Sinkronisasi berlangsung…";
+        app.btrfsBusy = true;
+        app.call("limine_sync", { config: app.btrfsConfig }, res => {
+            app.btrfsBusy = false;
+            if (res && res.ok) {
+                manualSyncTime = Date.now() / 1000;
+                syncState = "Sinkronisasi berhasil";
+            } else {
+                syncState = "Sinkronisasi gagal";
+                win.toast(res && (res.detail || res.error) || syncState);
+            }
+        });
+    }
 
     readonly property var b: page.app.btrfs
     readonly property var alloc: b ? b.allocation : null
@@ -22,14 +124,9 @@ Item {
     readonly property var allSnaps: (b && b.snapshots) ? b.snapshots : []
     readonly property var filteredSnaps: {
         const q = page.searchQuery.trim().toLowerCase();
-        if (!q)
-            return page.allSnaps;
-        return page.allSnaps.filter((s) => {
-            return String(s.number).indexOf(q) >= 0
-                || (s.description || "").toLowerCase().indexOf(q) >= 0
-                || (s.date || "").toLowerCase().indexOf(q) >= 0
-                || (s.type || "").toLowerCase().indexOf(q) >= 0;
-        });
+        return Snapshots.groups(page.allSnaps).filter(group => !q || group.some(s =>
+            [s.number, s.description, Snapshots.title(s.description), s.date, s.type,
+             Snapshots.relativeDate(s.date, new Date())].join(" ").toLowerCase().includes(q)));
     }
 
     function fmtGiB(bytes) {
@@ -51,13 +148,6 @@ Item {
                 page.win.toast(detail);
             }
         });
-    }
-
-    onShownChanged: {
-        if (page.shown && !page._loadedOnce) {
-            page._loadedOnce = true;
-            page.app.refreshBtrfs();
-        }
     }
 
     Component.onCompleted: {
@@ -184,13 +274,24 @@ Item {
                             trackColor: Theme.surfaceHighest
                         }
 
+                        Button {
+                            text: "Rincian alokasi"
+                            icon: page.allocationOpen ? "expand_less" : "expand_more"
+                            size: "xs"
+                            variant: "outlined"
+                            activeFocusOnTab: true
+                            onClicked: page.allocationOpen = !page.allocationOpen
+                            Keys.onReturnPressed: clicked()
+                            Keys.onSpacePressed: clicked()
+                        }
+
                         // Btrfs profiles (Data / Metadata / System)
                         Flow {
                             width: parent.width
                             spacing: Theme.dp(6)
 
                             Repeater {
-                                model: (alloc && alloc.profiles) ? alloc.profiles : []
+                                model: (page.allocationOpen && alloc && alloc.profiles) ? alloc.profiles : []
 
                                 Rectangle {
                                     height: Theme.dp(24)
@@ -270,25 +371,40 @@ Item {
                                 variant: "tonal"
                                 size: "xs"
                                 icon: "sync"
-                                text: "Sync Limine"
+                                text: "Sinkronkan Limine"
                                 disabled: page.app.btrfsBusy
-                                onClicked: page.runOp("limine_sync", {}, "Limine bootloader berhasil disinkronkan")
+                                onClicked: page.syncLimine()
+                                activeFocusOnTab: !disabled
+                                Keys.onReturnPressed: clicked()
+                                Keys.onSpacePressed: clicked()
                             }
                         }
 
+                        LText {
+                            width: parent.width
+                            wrapMode: Text.WordWrap
+                            role: "bodySmall"
+                            color: Theme.subtext
+                            text: (page.syncState ? page.syncState + " · " : "") +
+                                  (page.lastSyncTime ? "Terakhir: " + Qt.formatDateTime(new Date(page.lastSyncTime * 1000), "dd MMM yyyy HH:mm") :
+                                   "Waktu sinkron terakhir tidak tersedia")
+                        }
                         Flow {
                             width: parent.width
                             spacing: Theme.dp(8)
 
                             Repeater {
                                 model: svcs ? [
-                                    { label: "limine-snapper-sync", info: svcs.limineSync },
-                                    { label: "snapper-timeline", info: svcs.timeline },
-                                    { label: "snapper-cleanup", info: svcs.cleanup },
-                                    { label: "snapper-boot", info: svcs.boot }
+                                    { label: "limine-snapper-sync", help: "Memperbarui entri snapshot di menu boot Limine.", info: svcs.limineSync },
+                                    { label: "snapper-timeline", help: "Membuat snapshot secara berkala.", info: svcs.timeline },
+                                    { label: "snapper-cleanup", help: "Membersihkan snapshot sesuai aturan retensi Snapper.", info: svcs.cleanup },
+                                    { label: "snapper-boot", help: "Membuat snapshot root saat sistem dinyalakan.", info: svcs.boot }
                                 ] : []
 
                                 Rectangle {
+                                    HoverHandler { id: serviceHover }
+                                    Controls.ToolTip.visible: serviceHover.hovered
+                                    Controls.ToolTip.text: modelData.help
                                     readonly property bool ok: !!(modelData.info && (modelData.info.active || modelData.info.enabled))
 
                                     height: Theme.dp(28)
@@ -313,7 +429,7 @@ Item {
                                             anchors.verticalCenter: parent.verticalCenter
                                             role: "labelMedium"
                                             color: parent.parent.ok ? Theme.text : Theme.subtext
-                                            text: modelData.label + ": " + (modelData.info ? modelData.info.enabledText : "—")
+                                            text: modelData.label + ": " + (modelData.info ? (parent.parent.ok ? "aktif" : "nonaktif") : "tidak tersedia")
                                         }
                                     }
                                 }
@@ -350,22 +466,15 @@ Item {
                     anchors.margins: Theme.dp(14)
                     spacing: Theme.dp(10)
 
-                    Row {
-                        spacing: Theme.dp(8)
-
-                        Icon {
-                            anchors.verticalCenter: parent.verticalCenter
-                            name: "layers"
-                            size: Theme.dp(18)
-                            color: Theme.primary
-                        }
-
-                        LText {
-                            anchors.verticalCenter: parent.verticalCenter
-                            role: "labelLarge"
-                            weight: 600
-                            text: "Subvolume Btrfs Terpasang (" + page.subvols.length + ")"
-                        }
+                    Button {
+                        text: "Subvolume Btrfs (" + page.subvols.length + ")"
+                        icon: page.subvolumesOpen ? "expand_less" : "expand_more"
+                        variant: "outlined"
+                        size: "s"
+                        activeFocusOnTab: true
+                        onClicked: page.subvolumesOpen = !page.subvolumesOpen
+                        Keys.onReturnPressed: clicked()
+                        Keys.onSpacePressed: clicked()
                     }
 
                     Flow {
@@ -373,7 +482,7 @@ Item {
                         spacing: Theme.dp(8)
 
                         Repeater {
-                            model: page.subvols
+                            model: page.subvolumesOpen ? page.subvols : []
 
                             Rectangle {
                                 height: Theme.dp(28)
@@ -500,6 +609,9 @@ Item {
                                 icon: "add"
                                 text: "Snapshot Baru"
                                 disabled: page.app.btrfsBusy || !(b && b.hasSnapper)
+                                activeFocusOnTab: !disabled
+                                Keys.onReturnPressed: clicked()
+                                Keys.onSpacePressed: clicked()
                                 onClicked: createDlg.show()
                             }
                         }
@@ -580,10 +692,10 @@ Item {
 
                     // Search bar when snapshot list is populated
                     TextField {
-                        visible: page.allSnaps.length > 4
+                        visible: page.allSnaps.length > 0
                         width: parent.width
                         variant: "search"
-                        placeholder: "Cari nomor, tanggal, atau deskripsi snapshot..."
+                        placeholder: "Cari nomor, tanggal, deskripsi, atau perintah…"
                         text: page.searchQuery
                         onTextChanged: page.searchQuery = text
                     }
@@ -598,18 +710,23 @@ Item {
                             model: page.filteredSnaps
 
                             SnapshotRow {
+                                required property var modelData
                                 width: parent.width
-                                snapshot: modelData
+                                members: modelData
+                                unlocked: page.unlocked
                                 busy: page.app.btrfsBusy
-                                onDeleteRequested: (snap) => {
-                                    page._pendingDeleteSnap = snap;
-                                    confirmDlg.show({
-                                        title: "Hapus Snapshot #" + snap.number + "?",
-                                        message: "Snapshot \"" + (snap.description || "(tanpa deskripsi)") + "\" (" + (snap.date || "") + ") akan dihapus permanen dari subvolume Btrfs.",
-                                        confirmText: "Hapus Permanen",
-                                        confirmIcon: "delete_forever",
-                                        danger: true
-                                    });
+                                onDeleteRequested: members => page.askDelete(members)
+                                onMenuRequested: (anchor, members) => {
+                                    page.menuMembers = members;
+                                    const options = [];
+                                    if (members.length === 2 && !page.app.btrfsBusy)
+                                        options.push({ key: "changes", label: "Lihat perubahan" });
+                                    if (members.some(s => s.important && !page.unlocked[s.number] && !s.active && !s.default))
+                                        options.push({ key: "unlock", label: "Buka kunci hapus" });
+                                    if (page.canDelete(members))
+                                        options.push({ key: "delete", label: members.length === 2 ? "Hapus keduanya" : "Hapus snapshot", danger: true });
+                                    options.push({ key: "recover", label: "Cara memulihkan" });
+                                    snapshotMenu.showAt(anchor, options);
                                 }
                             }
                         }
@@ -641,20 +758,96 @@ Item {
         }
     }
 
-    ConfirmActionDialog {
-        id: confirmDlg
-
-        onConfirmed: {
-            if (!page._pendingDeleteSnap)
-                return;
-            const num = page._pendingDeleteSnap.number;
-            page._pendingDeleteSnap = null;
-            page.runOp(
-                "snapper_delete",
-                { config: page.app.btrfsConfig, number: num },
-                "Snapshot #" + num + " berhasil dihapus"
-            );
+    CareMenu {
+        id: snapshotMenu
+        onPicked: key => {
+            const members = page.menuMembers;
+            if (key === "delete") {
+                page.askDelete(members);
+            } else if (key === "unlock") {
+                const keys = Object.assign({}, page.unlocked);
+                members.filter(s => s.important && !s.active && !s.default).forEach(s => keys[s.number] = true);
+                page.unlocked = keys;
+                page.win.toast("Kunci hapus dibuka untuk snapshot ini.");
+            } else if (key === "changes") {
+                page.showChanges(members);
+            } else if (key === "recover") {
+                page.showDialog("Cara memulihkan",
+                    "1. Jika entri belum muncul, sinkronkan Limine.\n" +
+                    "2. Nyalakan ulang komputer dan buka daftar snapshot di menu boot Limine.\n" +
+                    "3. Pilih nomor atau tanggal snapshot yang ingin Anda periksa, lalu tekan Enter.\n\n" +
+                    "Boot ke snapshot untuk memeriksa sistem atau menyalin file. Untuk kembali, pilih entri sistem biasa pada boot berikutnya.",
+                    false);
+            }
         }
-        onCancelled: page._pendingDeleteSnap = null
+    }
+
+    Controls.Dialog {
+        id: snapshotDialog
+        property string message: ""
+        property bool danger: false
+        modal: true
+        focus: true
+        anchors.centerIn: parent
+        width: Math.min(page.width - Theme.dp(40), Theme.dp(550))
+        padding: Theme.dp(16)
+        closePolicy: Controls.Popup.CloseOnEscape
+        onClosed: page.pendingDelete = null
+        onOpened: closeButton.forceActiveFocus()
+        background: Rectangle {
+            color: Theme.surfaceHigh
+            radius: Theme.shapeLg
+            border.color: snapshotDialog.danger ? Theme.error : Theme.outline
+        }
+        header: LText {
+            padding: Theme.dp(16)
+            role: "titleMedium"
+            text: snapshotDialog.title
+        }
+        contentItem: Controls.ScrollView {
+            implicitHeight: Math.min(messageArea.implicitHeight, Math.max(Theme.dp(90), page.height - Theme.dp(175)))
+            contentWidth: availableWidth
+            Controls.TextArea {
+                id: messageArea
+                readOnly: true
+                selectByMouse: true
+                wrapMode: TextEdit.Wrap
+                textFormat: TextEdit.PlainText
+                text: snapshotDialog.message
+                color: Theme.text
+                background: null
+            }
+        }
+        footer: Item {
+            implicitHeight: Theme.dp(54)
+            Row {
+                anchors.right: parent.right
+                anchors.rightMargin: Theme.dp(16)
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: Theme.dp(8)
+                Button {
+                    id: closeButton
+                    text: snapshotDialog.danger ? "Batal" : "Tutup"
+                    variant: "outlined"
+                    activeFocusOnTab: true
+                    onClicked: snapshotDialog.close()
+                    Keys.onReturnPressed: clicked()
+                    Keys.onSpacePressed: clicked()
+                }
+                Button {
+                    visible: snapshotDialog.danger
+                    text: page.pendingDelete && page.pendingDelete.members.length === 2 ? "Hapus keduanya" : "Hapus permanen"
+                    icon: "delete"
+                    danger: true
+                    activeFocusOnTab: visible
+                    onClicked: {
+                        page.confirmDelete();
+                        snapshotDialog.close();
+                    }
+                    Keys.onReturnPressed: clicked()
+                    Keys.onSpacePressed: clicked()
+                }
+            }
+        }
     }
 }

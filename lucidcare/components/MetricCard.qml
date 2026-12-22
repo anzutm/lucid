@@ -109,8 +109,8 @@ Rectangle {
             LText {
                 id: subVal
 
-                role: "bodySmall"
-                color: Theme.subtext
+                role: "bodyMedium"
+                color: Theme.text
                 tabular: true
                 elide: Text.ElideRight
                 width: Math.max(0, parent.width - Theme.dp(120))
@@ -133,8 +133,8 @@ Rectangle {
         LText {
             visible: card.footerText !== ""
             width: parent.width
-            role: "bodySmall"
-            color: Theme.subtext
+            role: "bodyMedium"
+            color: Theme.text
             tabular: true
             elide: Text.ElideRight
             text: card.footerText

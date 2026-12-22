@@ -18,50 +18,26 @@ Rectangle {
 
     signal modePicked(int idx)
 
+    property var thermalLimit: null
+
     readonly property var pts: Array.isArray(values) ? values : []
-    readonly property real latestVal: pts.length > 0 ? Number(pts[pts.length - 1]) : NaN
-    readonly property real minVal: {
-        if (!isNaN(fixedMin))
-            return fixedMin;
-        if (pts.length === 0)
-            return 0;
-        let m = Number(pts[0]);
-        for (let i = 1; i < pts.length; i++)
-            m = Math.min(m, Number(pts[i]));
-        return Math.floor(Math.max(0, m - 5));
-    }
-    readonly property real maxVal: {
-        if (!isNaN(fixedMax))
-            return fixedMax;
-        if (pts.length === 0)
-            return 100;
-        let m = Number(pts[0]);
-        for (let i = 1; i < pts.length; i++)
-            m = Math.max(m, Number(pts[i]));
-        return Math.max(chart.minVal + 10, Math.ceil(m + 5));
-    }
-    readonly property real dataMin: {
-        if (pts.length === 0)
-            return NaN;
-        let m = Number(pts[0]);
-        for (let i = 1; i < pts.length; i++)
-            m = Math.min(m, Number(pts[i]));
-        return m;
-    }
-    readonly property real dataMax: {
-        if (pts.length === 0)
-            return NaN;
-        let m = Number(pts[0]);
-        for (let i = 1; i < pts.length; i++)
-            m = Math.max(m, Number(pts[i]));
-        return m;
-    }
+    readonly property var samples: pts.filter(v => typeof v === "number" && isFinite(v))
+    readonly property var latestVal: pts.length ? pts[pts.length - 1] : null
+    readonly property real minVal: isNaN(fixedMin) ? 0 : fixedMin
+    readonly property real maxVal: isNaN(fixedMax)
+                                         ? Math.max(10, Math.ceil(dataMax / 10) * 10 || 0)
+                                         : fixedMax
+    readonly property real dataMin: samples.length ? Math.min(...samples) : NaN
+    readonly property real dataMax: samples.length ? Math.max(...samples) : NaN
 
     onValuesChanged: canvas.requestPaint()
     onLineColorChanged: canvas.requestPaint()
+    onMinValChanged: canvas.requestPaint()
+    onMaxValChanged: canvas.requestPaint()
+    onThermalLimitChanged: canvas.requestPaint()
     onWidthChanged: canvas.requestPaint()
 
-    implicitHeight: Theme.dp(174)
+    implicitHeight: Theme.dp(214)
     radius: Theme.shapeMd
     color: Theme.surfaceContainer
 
@@ -135,15 +111,14 @@ Rectangle {
                 }
             }
 
-            LText {
-                anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
-                role: "titleMedium"
-                weight: 700
-                tabular: true
-                color: chart.lineColor
-                text: isNaN(chart.latestVal) ? "—" : (chart.latestVal.toFixed(1) + chart.unit)
-            }
+        }
+
+        LText {
+            width: parent.width
+            role: "bodyMedium"
+            tabular: true
+            color: chart.lineColor
+            text: typeof chart.latestVal === "number" ? chart.latestVal.toFixed(1) + chart.unit : "Tidak tersedia"
         }
 
         // Smooth Canvas sparkline
@@ -178,101 +153,65 @@ Rectangle {
                 }
                 ctx.restore();
 
-                const data = chart.pts;
-                if (!data || data.length === 0)
-                    return;
-
                 const lo = chart.minVal;
                 const hi = Math.max(lo + 1, chart.maxVal);
-                const n = data.length;
-                const maxSlots = 30;
-                const stepX = w / Math.max(1, maxSlots - 1);
-                const startSlot = maxSlots - n;
-
-                const coords = [];
-                for (let i = 0; i < n; i++) {
-                    const v = Math.max(lo, Math.min(hi, Number(data[i])));
-                    const x = padX + (startSlot + i) * stepX;
-                    const y = padTop + h * (1.0 - (v - lo) / (hi - lo));
-                    coords.push({ x: x, y: y });
+                const yFor = value => padTop + h * (1 - (Math.max(lo, Math.min(hi, value)) - lo) / (hi - lo));
+                if (typeof chart.thermalLimit === "number") {
+                    ctx.strokeStyle = Theme.error;
+                    ctx.setLineDash([5, 4]);
+                    ctx.beginPath();
+                    ctx.moveTo(padX, yFor(chart.thermalLimit));
+                    ctx.lineTo(padX + w, yFor(chart.thermalLimit));
+                    ctx.stroke();
+                    ctx.setLineDash([]);
                 }
 
-                // Single-point fallback
-                if (coords.length === 1) {
+                const grad = ctx.createLinearGradient(0, padTop, 0, padTop + h);
+                grad.addColorStop(0, Theme.alpha(chart.lineColor, 0.28));
+                grad.addColorStop(1, Theme.alpha(chart.lineColor, 0));
+                const data = chart.pts;
+                let segment = [];
+                function drawSegment() {
+                    if (!segment.length)
+                        return;
+                    const first = segment[0];
+                    const last = segment[segment.length - 1];
+                    ctx.beginPath();
+                    ctx.moveTo(first.x, first.y);
+                    for (let i = 1; i < segment.length; i++)
+                        ctx.lineTo(segment[i].x, segment[i].y);
+                    ctx.strokeStyle = chart.lineColor;
+                    ctx.lineWidth = 2;
+                    ctx.stroke();
+                    ctx.lineTo(last.x, padTop + h);
+                    ctx.lineTo(first.x, padTop + h);
+                    ctx.closePath();
+                    ctx.fillStyle = grad;
+                    ctx.fill();
                     ctx.fillStyle = chart.lineColor;
                     ctx.beginPath();
-                    ctx.arc(coords[0].x, coords[0].y, 3.5, 0, Math.PI * 2);
+                    ctx.arc(last.x, last.y, 3, 0, Math.PI * 2);
                     ctx.fill();
-                    return;
+                    segment = [];
                 }
-
-                // Build smooth path via midpoint quadratic curves
-                ctx.save();
-                ctx.beginPath();
-                ctx.moveTo(coords[0].x, coords[0].y);
-                for (let i = 1; i < coords.length - 1; i++) {
-                    const mx = (coords[i].x + coords[i + 1].x) / 2;
-                    const my = (coords[i].y + coords[i + 1].y) / 2;
-                    ctx.quadraticCurveTo(coords[i].x, coords[i].y, mx, my);
+                for (let i = 0; i < data.length; i++) {
+                    if (typeof data[i] === "number")
+                        segment.push({ x: padX + (30 - data.length + i) * w / 29, y: yFor(data[i]) });
+                    else
+                        drawSegment();
                 }
-                const last = coords[coords.length - 1];
-                ctx.lineTo(last.x, last.y);
-
-                // Stroke curve
-                ctx.strokeStyle = chart.lineColor;
-                ctx.lineWidth = 2.4;
-                ctx.lineCap = "round";
-                ctx.lineJoin = "round";
-                ctx.stroke();
-
-                // Translucent vertical gradient fill under curve
-                ctx.lineTo(last.x, padTop + h);
-                ctx.lineTo(coords[0].x, padTop + h);
-                ctx.closePath();
-                const grad = ctx.createLinearGradient(0, padTop, 0, padTop + h);
-                grad.addColorStop(0.0, Qt.rgba(chart.lineColor.r, chart.lineColor.g, chart.lineColor.b, 0.28));
-                grad.addColorStop(1.0, Qt.rgba(chart.lineColor.r, chart.lineColor.g, chart.lineColor.b, 0.0));
-                ctx.fillStyle = grad;
-                ctx.fill();
-
-                // Glowing live endpoint dot
-                ctx.fillStyle = Qt.rgba(chart.lineColor.r, chart.lineColor.g, chart.lineColor.b, 0.28);
-                ctx.beginPath();
-                ctx.arc(last.x, last.y, 6, 0, Math.PI * 2);
-                ctx.fill();
-
-                ctx.fillStyle = chart.lineColor;
-                ctx.beginPath();
-                ctx.arc(last.x, last.y, 3.2, 0, Math.PI * 2);
-                ctx.fill();
-                ctx.restore();
+                drawSegment();
             }
         }
 
-        // Footer min / max / window span
-        Item {
+        LText {
             width: parent.width
-            height: Theme.dp(16)
-
-            LText {
-                anchors.left: parent.left
-                anchors.verticalCenter: parent.verticalCenter
-                role: "labelSmall"
-                tabular: true
-                color: Theme.subtext
-                text: !isNaN(chart.dataMin)
-                      ? ("Min " + chart.dataMin.toFixed(1) + chart.unit + "  •  Max " + chart.dataMax.toFixed(1) + chart.unit)
-                      : "Mengumpulkan sampel..."
-            }
-
-            LText {
-                anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
-                role: "labelSmall"
-                tabular: true
-                color: Theme.subtext
-                text: (chart.pts.length * 2) + " dtk / 60 dtk"
-            }
+            role: "bodyMedium"
+            color: Theme.text
+            elide: Text.ElideRight
+            text: "Skala " + chart.minVal + "–" + chart.maxVal + chart.unit +
+                  (typeof chart.thermalLimit === "number" ? " · Batas panas " + chart.thermalLimit + "°C" :
+                   chart.unit === "°C" ? " · Batas panas tidak tersedia" : "")
         }
     }
 }

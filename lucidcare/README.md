@@ -24,6 +24,11 @@
    - Pemindaian & preview rincian target untuk Pacman cache (`paccache -rk2`), cache regenerable Lucid, backup config lama, journal logs (`vacuum-time=14d`), cache build `paru`, dan Trash.
    - Konfirmasi eksplisit sebelum menghapus apa pun & batch `pkexec` sekali prompt.
    - Grafik 8 folder terbesar di `/home` dengan tombol buka langsung di file manager.
+5. **Apps (`apps`)**
+   - Daftar paket pacman yang dipasang explicit, aplikasi Flatpak, dan launcher manual di `~/.local/share/applications` yang menunjuk ke program lokal. Tersedia nama, ikon launcher, versi bila diketahui, sumber, ukuran, pencarian, filter GUI, dan urutan nama atau ukuran.
+   - Riwayat install, hapus, dan upgrade dari `/var/log/pacman.log` serta `flatpak history`, diurutkan menurut waktu termasuk zona waktunya.
+   - Detail paket memuat sumber, tanggal pemasangan bila tersedia, deskripsi, dan launcher. Sebelum uninstall paket terkelola, LucidCare menampilkan daftar paket yang akan dihapus. Autentikasi memakai dialog polkit bila perlu, lalu daftar diperbarui setelah selesai. Instalasi manual mandiri di `~/.local/bin` atau AppImage di `~/Applications` dapat dihapus dengan memindahkan launcher, program, dan ikon miliknya ke Trash setelah meninjau daftar berkas. Pengaturan dan data login tetap tersimpan. Launcher manual lain menyediakan tombol lokasi, dan peringatan ditampilkan bila arsitektur binari berbeda. Paket foreign ditandai `AUR/Foreign` karena pacman tidak membedakan paket AUR dari paket lokal.
+   - Subhalaman Startup memakai sumber yang sama dengan Lucid Settings: aplikasi Hyprland yang dibuka saat login dan entri XDG autostart. Aplikasi bisa ditambahkan dari daftar terpasang, dimatikan, diaktifkan, atau dihapus dari startup. Entri XDG sistem dinonaktifkan lewat salinan pengguna tanpa mengubah berkas sistem. Status XDG global ditampilkan dan bisa diatur bila sesi desktop tidak menjalankannya sendiri. Perubahan startup berlaku saat login berikutnya.
 
 ---
 
@@ -32,10 +37,11 @@
 Aplikasi sudah terpasang di launcher (`lucidlens` / `luciddocks`) sebagai **LucidCare**, dan juga tersedia via CLI (`lucidcare` di `~/.local/bin/lucidcare`):
 
 ```bash
-lucidcare                    # Buka LucidCare (tab Overview)
+lucidcare                    # Buka LucidCare (tab Ringkasan)
 lucidcare btrfs              # Langsung ke tab Btrfs & Snapper
 lucidcare system             # Langsung ke tab System & .pacnew
 lucidcare cleaner            # Langsung ke tab Storage & Cleaner
+lucidcare apps               # Langsung ke tab Apps
 lucidcare --check            # Audit kesehatan cepat 1x (output JSON)
 lucidcare --check --notify   # Audit cepat + kirim notifikasi jika ada masalah
 lucidcare --dev overview     # Mode development dengan hot-reload & log terminal
@@ -44,7 +50,7 @@ lucidcare --quit             # Matikan instance yang sedang berjalan
 ```
 
 ## Shortcut Keyboard di Dalam Jendela
-- `Ctrl+1` / `Ctrl+2` / `Ctrl+3` / `Ctrl+4` — pindah ke tab *Overview* / *Btrfs* / *System* / *Cleaner*
+- `Ctrl+1` / `Ctrl+2` / `Ctrl+3` / `Ctrl+4` / `Ctrl+5` — pindah ke tab *Ringkasan* / *Btrfs* / *Sistem* / *Pembersih* / *Apps*
 - `Ctrl+Tab` / `Ctrl+Shift+Tab` — berpindah tab berurutan
 - `F5` atau `Ctrl+R` — segarkan data tab aktif
 - `Ctrl+W` atau `Ctrl+Q` — tutup jendela (instance otomatis keluar setelah 5 menit idle; polling daemon langsung berhenti begitu jendela ditutup)
@@ -63,13 +69,16 @@ lucidcare --quit             # Matikan instance yang sedang berjalan
     ├── care                         # Skrip launcher IPC single-instance (QS_APP_ID=lucid.care)
     ├── care.svg                     # Ikon aplikasi
     ├── cared.py                     # Daemon backend Python JSON-lines
+    ├── apps.py                      # Inventaris paket & riwayat
     ├── CareApp.qml                  # Koordinator proses daemon, state, IPC & idle timer
     ├── CareWindow.qml               # Jendela FloatingWindow native Lucid
     ├── pages/
     │   ├── OverviewPage.qml
     │   ├── BtrfsPage.qml
     │   ├── SystemPage.qml
-    │   └── CleanerPage.qml
+    │   ├── CleanerPage.qml
+    │   ├── AppsPage.qml
+    │   └── StartupPage.qml
     └── components/
         ├── MetricCard.qml
         ├── GpuPanel.qml

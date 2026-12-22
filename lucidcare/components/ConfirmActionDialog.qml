@@ -3,7 +3,7 @@ import qs
 import qs.lucidui
 
 // Reusable confirmation modal dialog for destructive/privileged operations.
-Item {
+FocusScope {
     id: dlg
 
     property bool open: false
@@ -29,7 +29,7 @@ Item {
             dlg.danger = !!opts.danger;
         }
         dlg.open = true;
-        focusTrap.forceActiveFocus();
+        cancelButton.forceActiveFocus();
     }
 
     function hide() {
@@ -37,12 +37,7 @@ Item {
         dlg.cancelled();
     }
 
-    Item {
-        id: focusTrap
-
-        focus: dlg.open
-        Keys.onEscapePressed: dlg.hide()
-    }
+    Keys.onEscapePressed: hide()
 
     Rectangle {
         anchors.fill: parent
@@ -102,12 +97,23 @@ Item {
                 }
             }
 
-            LText {
+            Flickable {
                 width: parent.width
-                role: "bodyMedium"
-                color: Theme.subtext
-                wrapMode: Text.WordWrap
-                text: dlg.message
+                height: Math.min(messageText.implicitHeight, Theme.dp(220))
+                contentWidth: width
+                contentHeight: messageText.implicitHeight
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+
+                LText {
+                    id: messageText
+                    width: parent.width
+                    role: "bodyMedium"
+                    color: Theme.subtext
+                    wrapMode: Text.WordWrap
+                    textFormat: Text.PlainText
+                    text: dlg.message
+                }
             }
 
             Row {
@@ -115,6 +121,10 @@ Item {
                 spacing: Theme.dp(10)
 
                 Button {
+                    id: cancelButton
+                    activeFocusOnTab: true
+                    Keys.onReturnPressed: clicked()
+                    Keys.onSpacePressed: clicked()
                     variant: "text"
                     size: "s"
                     text: "Batal"
@@ -122,6 +132,9 @@ Item {
                 }
 
                 Button {
+                    activeFocusOnTab: true
+                    Keys.onReturnPressed: clicked()
+                    Keys.onSpacePressed: clicked()
                     variant: "filled"
                     size: "s"
                     danger: dlg.danger

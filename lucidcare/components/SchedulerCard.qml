@@ -1,254 +1,118 @@
 import QtQuick
+import QtQuick.Controls as Controls
 import qs
 import qs.lucidui
+import "SchedulerNames.js" as SchedulerNames
 
-// Interactive CachyOS sched_ext (scxctl) CPU scheduler switcher card.
 Rectangle {
     id: card
-
     property var scheduler: null
     property bool busy: false
-
+    property string changeState: ""
+    property string changeDetail: ""
     signal switchRequested(string sched, string mode)
 
-    readonly property bool scxEnabled: !!(scheduler && scheduler.scxState === "enabled")
-    readonly property string activeSched: {
-        if (!scxEnabled)
-            return "default";
-        if (scheduler && scheduler.scxName)
-            return scheduler.scxName;
-        // Fallback from /sys/kernel/sched_ext/root/ops (e.g. "lavd_1.0...")
-        const ops = (scheduler && scheduler.scxOps) ? String(scheduler.scxOps).toLowerCase() : "";
-        if (ops.indexOf("lavd") >= 0) return "lavd";
-        if (ops.indexOf("bpfland") >= 0) return "bpfland";
-        if (ops.indexOf("flash") >= 0) return "flash";
-        if (ops.indexOf("rusty") >= 0) return "rusty";
-        return ops || "default";
+    readonly property string state: scheduler ? scheduler.scxState : "unavailable"
+    readonly property string activeName: state === "disabled" ? "EEVDF (bawaan)" :
+        state === "enabled" && scheduler ? scheduler.scxOps || scheduler.scxName || "" : ""
+    readonly property string activeKey: state === "disabled" ? "default" :
+        state === "enabled" && scheduler ? scheduler.scxName || SchedulerNames.key(activeName) : ""
+    readonly property bool external: state === "enabled" && scheduler && !scheduler.managed
+    readonly property var choices: scheduler && Array.isArray(scheduler.choices) ? scheduler.choices : []
+    readonly property var tiles: {
+        const keys = ["default"].concat(choices);
+        if (activeKey && !keys.includes(activeKey))
+            keys.push(activeKey);
+        return keys;
     }
-    readonly property string activeMode: (scheduler && scheduler.scxMode) ? scheduler.scxMode : "auto"
-    readonly property bool hasScxctl: !!(scheduler && scheduler.hasScxctl)
-
-    readonly property var presets: [
-        { key: "default", label: "EEVDF (Default)", desc: "Standar kernel CachyOS", modes: false },
-        { key: "lavd",    label: "scx_lavd",        desc: "Gaming & responsif tinggi", modes: true },
-        { key: "bpfland", label: "scx_bpfland",     desc: "Desktop & multitasking", modes: true },
-        { key: "flash",   label: "scx_flash",       desc: "Low-latency & snappy", modes: true },
-        { key: "rusty",   label: "scx_rusty",       desc: "Seimbang multi-core", modes: false }
-    ]
-
-    readonly property var modeOptions: [
-        { key: "auto",       label: "Auto" },
-        { key: "gaming",     label: "Gaming" },
-        { key: "lowlatency", label: "LowLatency" },
-        { key: "powersave",  label: "PowerSave" }
-    ]
-
-    readonly property bool activeSupportsModes: {
-        for (let i = 0; i < presets.length; i++) {
-            if (presets[i].key === card.activeSched)
-                return !!presets[i].modes;
-        }
-        return false;
-    }
+    readonly property bool canSwitch: !!(scheduler && scheduler.hasScxctl && Array.isArray(scheduler.choices)
+                                         && !external && (state === "enabled" || state === "disabled"))
+    readonly property var modeLabels: ({auto: "Otomatis", gaming: "Gim", powersave: "Hemat daya",
+                                        lowlatency: "Latensi rendah", server: "Server"})
 
     implicitHeight: col.implicitHeight + Theme.dp(36)
     radius: Theme.shapeLg
     color: Theme.surfaceLow
     border.width: 1
-    border.color: card.scxEnabled ? Theme.alpha(Theme.success, 0.45) : Theme.outline
+    border.color: Theme.outline
 
     Column {
         id: col
-
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: parent.top
         anchors.margins: Theme.dp(18)
-        spacing: Theme.dp(12)
+        spacing: Theme.dp(10)
 
-        // Header
-        Item {
-            width: parent.width
-            height: Theme.dp(34)
-
-            Row {
-                anchors.left: parent.left
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: Theme.dp(10)
-
-                Rectangle {
-                    width: Theme.dp(32)
-                    height: Theme.dp(32)
-                    radius: Theme.rad(10)
-                    color: card.scxEnabled ? Theme.alpha(Theme.success, 0.18) : Theme.primaryContainer
-
-                    Icon {
-                        anchors.centerIn: parent
-                        name: "tune"
-                        size: Theme.dp(18)
-                        fill: 1
-                        color: card.scxEnabled ? Theme.success : Theme.fgPrimaryContainer
-                    }
-                }
-
-                Column {
-                    anchors.verticalCenter: parent.verticalCenter
-                    spacing: Theme.dp(1)
-
-                    LText {
-                        role: "titleMedium"
-                        weight: 620
-                        text: "Switcher CPU Scheduler (CachyOS sched_ext)"
-                    }
-
-                    LText {
-                        role: "labelSmall"
-                        color: Theme.subtext
-                        text: card.hasScxctl
-                              ? "Ganti scheduler live via scx_loader (Polkit auth_admin_keep)"
-                              : "scxctl tidak terpasang di sistem"
-                    }
-                }
-            }
-
-            Row {
-                anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: Theme.dp(8)
-
-                LoadingIndicator {
-                    visible: card.busy
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: Theme.dp(26)
-                    height: Theme.dp(26)
-                }
-
-                Rectangle {
-                    anchors.verticalCenter: parent.verticalCenter
-                    height: Theme.dp(24)
-                    width: actLbl.implicitWidth + Theme.dp(14)
-                    radius: Theme.pill(height)
-                    color: card.scxEnabled ? Theme.alpha(Theme.success, 0.2) : Theme.secondaryContainer
-
-                    LText {
-                        id: actLbl
-
-                        anchors.centerIn: parent
-                        role: "labelSmall"
-                        weight: 650
-                        color: card.scxEnabled ? Theme.success : Theme.fgSecondaryContainer
-                        text: card.scxEnabled
-                              ? ("scx_" + card.activeSched + (card.activeSupportsModes ? (" • " + card.activeMode) : ""))
-                              : "EEVDF (Default)"
-                    }
-                }
-            }
+        LText { role: "titleMedium"; text: "Pemilih scheduler CPU" }
+        Chip {
+            kind: "assist"
+            icon: "tune"
+            text: SchedulerNames.label(card.activeName)
+            HoverHandler { id: nameHover }
+            Controls.ToolTip.visible: nameHover.hovered && card.state === "enabled" && !!card.activeName
+            Controls.ToolTip.text: card.activeName
         }
-
-        // Scheduler preset cards
+        LText {
+            width: parent.width
+            wrapMode: Text.WordWrap
+            role: "bodyMedium"
+            color: Theme.subtext
+            text: card.external ? "Scheduler aktif dijalankan di luar scx_loader. Penggantian dari sini tidak tersedia." :
+                  card.canSwitch ? "Perlu kata sandi admin" : "Kendali scheduler tidak tersedia."
+        }
+        LText {
+            visible: !Array.isArray(card.scheduler?.choices)
+            role: "bodySmall"
+            color: Theme.subtext
+            text: "Daftar dari scx_loader tidak tersedia"
+        }
         Flow {
             width: parent.width
             spacing: Theme.dp(8)
-
             Repeater {
-                model: card.presets
-
-                Rectangle {
-                    id: tile
-
-                    required property var modelData
-
-                    readonly property bool selected: card.activeSched === modelData.key
-
-                    height: Theme.dp(54)
-                    width: Math.max(Theme.dp(156), tileCol.implicitWidth + Theme.dp(26))
-                    radius: Theme.shapeMd
-                    color: tile.selected ? Theme.primaryContainer : Theme.surfaceContainer
-                    border.width: tile.selected ? 1.5 : 0
-                    border.color: Theme.primary
-                    opacity: card.busy || !card.hasScxctl ? 0.6 : 1.0
-
-                    Column {
-                        id: tileCol
-
-                        anchors.left: parent.left
-                        anchors.leftMargin: Theme.dp(12)
-                        anchors.verticalCenter: parent.verticalCenter
-                        spacing: Theme.dp(2)
-
-                        Row {
-                            spacing: Theme.dp(6)
-
-                            Icon {
-                                visible: tile.selected
-                                anchors.verticalCenter: parent.verticalCenter
-                                name: "check_circle"
-                                size: Theme.dp(14)
-                                color: Theme.fgPrimaryContainer
-                            }
-
-                            LText {
-                                anchors.verticalCenter: parent.verticalCenter
-                                role: "labelLarge"
-                                weight: 640
-                                color: tile.selected ? Theme.fgPrimaryContainer : Theme.text
-                                text: modelData.label
-                            }
-                        }
-
-                        LText {
-                            role: "labelSmall"
-                            color: tile.selected
-                                   ? Theme.alpha(Theme.fgPrimaryContainer, 0.8)
-                                   : Theme.subtext
-                            text: modelData.desc
-                        }
-                    }
-
-                    MouseArea {
-                        anchors.fill: parent
-                        enabled: card.hasScxctl && !card.busy
-                        cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-                        onClicked: {
-                            if (modelData.key === card.activeSched)
-                                return;
-                            const nextMode = modelData.modes ? (card.activeMode || "auto") : "auto";
-                            card.switchRequested(modelData.key, nextMode);
-                        }
-                    }
+                model: card.tiles
+                Button {
+                    required property string modelData
+                    readonly property bool selected: modelData === card.activeKey
+                    text: modelData === "default" ? "EEVDF (bawaan)" : SchedulerNames.format(selected ? card.activeName : modelData)
+                    icon: selected ? "check_circle" : "swap_horiz"
+                    variant: selected ? "tonal" : "outlined"
+                    disabled: !selected && (!card.canSwitch || card.busy)
+                    activeFocusOnTab: !disabled
+                    onClicked: if (!selected && !disabled) card.switchRequested(modelData, "auto")
+                    Keys.onReturnPressed: clicked()
+                    Keys.onSpacePressed: clicked()
                 }
             }
         }
-
-        // Mode selector chips when an scx scheduler supporting modes is active
-        Row {
-            visible: card.scxEnabled && card.activeSupportsModes
+        Flow {
+            visible: card.canSwitch && card.state === "enabled" && !!card.scheduler?.modes?.length
             width: parent.width
             spacing: Theme.dp(8)
-
-            LText {
-                anchors.verticalCenter: parent.verticalCenter
-                role: "labelMedium"
-                color: Theme.subtext
-                text: "Mode profil:"
-            }
-
             Repeater {
-                model: card.modeOptions
-
+                model: card.scheduler?.modes || []
                 Chip {
-                    required property var modelData
-
+                    required property string modelData
                     kind: "filter"
-                    selected: card.activeMode === modelData.key
+                    text: card.modeLabels[modelData] || modelData
+                    selected: card.scheduler.scxMode === modelData
                     disabled: card.busy
-                    text: modelData.label
-                    onClicked: {
-                        if (card.activeMode !== modelData.key)
-                            card.switchRequested(card.activeSched, modelData.key);
-                    }
+                    activeFocusOnTab: !disabled
+                    onClicked: if (!selected && !disabled) card.switchRequested(card.activeKey, modelData)
+                    Keys.onReturnPressed: clicked()
+                    Keys.onSpacePressed: clicked()
                 }
             }
+        }
+        LText {
+            visible: card.changeState !== ""
+            width: parent.width
+            wrapMode: Text.WordWrap
+            role: "bodyMedium"
+            color: card.changeState === "failed" ? Theme.error :
+                   card.changeState === "success" ? Theme.success : Theme.subtext
+            text: card.changeDetail
         }
     }
 }

@@ -1,7 +1,9 @@
 import QtQuick
+import QtQuick.Controls as Controls
 import qs
 import qs.lucidui
 import "../components"
+import "../components/CleanerFormat.js" as Format
 
 // Tab 4: Storage Analyzer (/home top dirs) & Safe Cleaner with preview and confirmation.
 Item {
@@ -19,88 +21,75 @@ Item {
     readonly property var items: (cln && cln.items) ? cln.items : []
     readonly property var topDirs: (cln && cln.topHomeDirs) ? cln.topHomeDirs : []
 
-    readonly property real selectedBytes: {
-        let sum = 0;
-        for (let i = 0; i < page.items.length; i++) {
-            const it = page.items[i];
-            if (page.selectedIds.indexOf(it.id) >= 0)
-                sum += (it.reclaimableBytes > 0 ? it.reclaimableBytes : (it.bytes || 0));
-        }
-        return sum;
+    readonly property var selectedItems: items.filter(it => selectedIds.includes(it.id) && Format.actionable(it))
+    readonly property var safeItems: items.filter(it => !needsReview(it))
+    readonly property var reviewItems: items.filter(it => needsReview(it))
+    property var pendingItems: []
+    property var cleanupResult: null
+
+    function needsReview(item) {
+        return item.risk === "review" || item.id === "config_backups" || item.id === "trash";
     }
 
-    function fmtSize(b) {
-        if (!b || b <= 0)
-            return "0 B";
-        const gib = b / (1024 * 1024 * 1024);
-        if (gib >= 1.0)
-            return gib.toFixed(2) + " GiB";
-        const mib = b / (1024 * 1024);
-        if (mib >= 1.0)
-            return mib.toFixed(1) + " MiB";
-        const kib = b / 1024;
-        if (kib >= 1.0)
-            return kib.toFixed(0) + " KiB";
-        return b + " B";
+    function summary(selection) {
+        const measured = selection.reduce((sum, item) => sum + (item.reclaimableBytes || 0), 0);
+        const unknown = selection.some(item => typeof item.reclaimableBytes !== "number");
+        if (!unknown)
+            return Format.size(measured);
+        return measured ? Format.size(measured) + " + belum terukur" : "ukuran tidak tersedia";
     }
 
-    function isSelected(id) {
-        return page.selectedIds.indexOf(id) >= 0;
+    function cleanLabel(selection) {
+        return "Bersihkan " + selection.length + " item (" + summary(selection) + ")";
     }
 
     function toggleId(id) {
-        const next = page.selectedIds.slice();
-        const idx = next.indexOf(id);
-        if (idx >= 0)
-            next.splice(idx, 1);
-        else
-            next.push(id);
-        page.selectedIds = next;
+        const item = items.find(it => it.id === id);
+        if (app.cleanerBusy || !item || !Format.actionable(item))
+            return;
+        selectedIds = selectedIds.includes(id) ? selectedIds.filter(key => key !== id) : selectedIds.concat(id);
     }
 
     function selectSafe() {
-        const next = [];
-        for (let i = 0; i < page.items.length; i++) {
-            const it = page.items[i];
-            if (it.risk === "safe" && (it.reclaimableBytes > 0))
-                next.push(it.id);
-        }
-        page.selectedIds = next;
-        if (next.length === 0)
-            page.win.toast("Tidak ada kategori aman dengan sisa cache untuk dipilih");
+        selectedIds = safeItems.filter(it => Format.actionable(it) && it.reclaimableBytes > 0).map(it => it.id);
+        if (!selectedIds.length)
+            win.toast("Tidak ada item aman dengan perkiraan ruang yang bisa dibebaskan");
     }
 
     function requestClean() {
-        if (page.selectedIds.length === 0 || page.app.cleanerBusy)
+        if (!selectedItems.length || app.cleanerBusy)
             return;
-        const names = [];
-        for (let i = 0; i < page.items.length; i++) {
-            if (page.selectedIds.indexOf(page.items[i].id) >= 0)
-                names.push("• " + page.items[i].title);
-        }
-        confirmCleanDlg.show({
-            title: "Bersihkan " + page.selectedIds.length + " Kategori?",
-            message: "Estimasi ruang dibebaskan: " + page.fmtSize(page.selectedBytes) + "\n\nTarget terpilih:\n" + names.join("\n"),
-            confirmText: "Bersihkan Sekarang",
-            confirmIcon: "delete_sweep",
-            danger: true
-        });
+        pendingItems = selectedItems.slice();
+        confirmCleanDlg.open();
     }
 
     function executeClean() {
-        if (page.selectedIds.length === 0 || page.app.cleanerBusy)
+        if (!pendingItems.length || app.cleanerBusy)
             return;
-        const ids = page.selectedIds.slice();
-        page.app.cleanerBusy = true;
-        page.app.call("clean_items", { ids: ids }, (res) => {
-            page.app.cleanerBusy = false;
-            if (res && res.ok) {
-                page.selectedIds = [];
-                const freed = res.freedBytes ? (" (" + page.fmtSize(res.freedBytes) + " dibebaskan)") : "";
-                page.win.toast("Pembersihan selesai" + freed);
-            } else {
-                page.win.toast((res && (res.detail || res.error)) || "Pembersihan gagal");
-            }
+        const confirmed = pendingItems.slice();
+        const backups = confirmed.find(it => it.id === "config_backups");
+        const args = { ids: confirmed.map(it => it.id) };
+        if (backups)
+            args.expectedBackups = backups.details;
+        app.cleanerBusy = true;
+        cleanupResult = null;
+        app.call("clean_items", args, res => {
+            app.cleanerBusy = false;
+            const outcomes = (res && res.results) || [];
+            cleanupResult = {
+                freedBytes: res?.freedBytes,
+                measurementPartial: !!res?.measurementPartial,
+                results: confirmed.map(it => {
+                    const outcome = outcomes.find(entry => entry.id === it.id);
+                    return {
+                        title: it.title,
+                        ok: !!outcome?.ok,
+                        detail: outcome ? outcome.detail : res?.detail || "Hasil tidak tersedia"
+                    };
+                })
+            };
+            selectedIds = selectedIds.filter(id => !args.ids.includes(id));
+            win.toast(res?.ok ? "Pembersihan selesai" : "Ada kategori yang gagal dibersihkan");
         });
     }
 
@@ -119,6 +108,7 @@ Item {
     }
 
     Flickable {
+        id: scroll
         anchors.fill: parent
         contentWidth: width
         contentHeight: mainCol.implicitHeight + Theme.dp(40)
@@ -152,92 +142,56 @@ Item {
                     anchors.margins: Theme.dp(16)
                     spacing: Theme.dp(12)
 
-                    Item {
+                    LText {
                         width: parent.width
-                        height: Theme.dp(42)
-
-                        Row {
-                            anchors.left: parent.left
-                            anchors.verticalCenter: parent.verticalCenter
-                            spacing: Theme.dp(12)
-
-                            Rectangle {
-                                width: Theme.dp(40)
-                                height: Theme.dp(40)
-                                radius: Theme.rad(12)
-                                color: Theme.primaryContainer
-
-                                Icon {
-                                    anchors.centerIn: parent
-                                    name: "delete_sweep"
-                                    size: Theme.dp(22)
-                                    fill: 1
-                                    color: Theme.fgPrimaryContainer
-                                }
-                            }
-
-                            Column {
-                                anchors.verticalCenter: parent.verticalCenter
-                                spacing: Theme.dp(2)
-
-                                LText {
-                                    role: "titleMedium"
-                                    weight: 630
-                                    tabular: true
-                                    text: cln
-                                          ? ("Potensi Hemat: " + page.fmtSize(cln.totalReclaimableBytes))
-                                          : "Memindai cache & penyimpanan..."
-                                }
-
-                                LText {
-                                    role: "bodySmall"
-                                    color: Theme.subtext
-                                    tabular: true
-                                    text: disk
-                                          ? ("Partisi / terpakai " + page.fmtSize(disk.usedBytes) + " dari " + page.fmtSize(disk.totalBytes) + " (" + disk.usedPct.toFixed(0) + "%) • sisa " + page.fmtSize(disk.freeBytes))
-                                          : "Membaca kapasitas disk..."
-                                }
-                            }
+                        wrapMode: Text.WordWrap
+                        role: "titleMedium"
+                        text: cln ? "Potensi hemat: " + (cln.reclaimablePartial && !cln.totalReclaimableBytes ? "tidak tersedia" :
+                                    Format.size(cln.totalReclaimableBytes) + (cln.reclaimablePartial ? " terhitung" : "")) : "Memindai penyimpanan…"
+                    }
+                    Flow {
+                        width: parent.width
+                        spacing: Theme.dp(8)
+                        Button {
+                            variant: "tonal"
+                            size: "s"
+                            icon: "select_all"
+                            text: "Pilih Aman"
+                            disabled: page.app.cleanerBusy || !page.items.length
+                            activeFocusOnTab: !disabled
+                            onClicked: page.selectSafe()
+                            Keys.onReturnPressed: clicked()
+                            Keys.onSpacePressed: clicked()
                         }
-
-                        Row {
-                            anchors.right: parent.right
-                            anchors.verticalCenter: parent.verticalCenter
-                            spacing: Theme.dp(8)
-
-                            LoadingIndicator {
-                                visible: page.app.cleanerBusy || !cln
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: Theme.dp(28)
-                                height: Theme.dp(28)
-                            }
-
-                            Button {
-                                anchors.verticalCenter: parent.verticalCenter
-                                variant: "tonal"
-                                size: "s"
-                                icon: "select_all"
-                                text: "Pilih Aman"
-                                disabled: page.app.cleanerBusy || page.items.length === 0
-                                onClicked: page.selectSafe()
-                            }
-
-                            Button {
-                                anchors.verticalCenter: parent.verticalCenter
-                                variant: "filled"
-                                size: "s"
-                                danger: true
-                                icon: "delete_sweep"
-                                text: page.selectedIds.length > 0
-                                      ? ("Bersihkan (" + page.fmtSize(page.selectedBytes) + ")")
-                                      : "Bersihkan Terpilih"
-                                disabled: page.app.cleanerBusy || page.selectedIds.length === 0
-                                onClicked: page.requestClean()
-                            }
+                        Button {
+                            variant: "filled"
+                            size: "s"
+                            danger: true
+                            icon: "delete_sweep"
+                            text: page.selectedItems.length ? page.cleanLabel(page.selectedItems) : "Bersihkan terpilih"
+                            disabled: page.app.cleanerBusy || !page.selectedItems.length
+                            activeFocusOnTab: !disabled
+                            onClicked: page.requestClean()
+                            Keys.onReturnPressed: clicked()
+                            Keys.onSpacePressed: clicked()
                         }
+                    }
+                    LText {
+                        role: "bodyMedium"
+                        text: "Pemakaian partisi /"
+                    }
+                    LText {
+                        width: parent.width
+                        wrapMode: Text.WordWrap
+                        role: "bodySmall"
+                        color: Theme.subtext
+                        text: disk ? Format.size(disk.usedBytes) + " dari " + Format.size(disk.totalBytes) +
+                                     " · " + disk.usedPct.toFixed(0) + "% · Tersisa " + Format.size(disk.freeBytes)
+                                   : "Kapasitas tidak tersedia"
                     }
 
                     LinearProgress {
+                        visible: !!disk
                         width: parent.width
                         height: Theme.dp(8)
                         thickness: Theme.dp(6)
@@ -248,56 +202,75 @@ Item {
                 }
             }
 
-            // ---- 2. Safe Cleanup Categories
             Rectangle {
+                visible: !!page.cleanupResult || page.app.cleanerBusy
                 width: parent.width
-                height: catCol.implicitHeight + Theme.dp(36)
+                height: resultCol.implicitHeight + Theme.dp(32)
                 radius: Theme.shapeLg
                 color: Theme.surfaceLow
-                border.width: 1
                 border.color: Theme.outline
-
                 Column {
-                    id: catCol
-
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.top: parent.top
-                    anchors.margins: Theme.dp(18)
-                    spacing: Theme.dp(10)
-
-                    Item {
+                    id: resultCol
+                    x: Theme.dp(16)
+                    y: Theme.dp(16)
+                    width: parent.width - Theme.dp(32)
+                    spacing: Theme.dp(6)
+                    LText {
+                        role: "titleMedium"
+                        text: page.app.cleanerBusy ? "Pembersihan berlangsung…" : "Hasil pembersihan"
+                    }
+                    LText {
+                        visible: !!page.cleanupResult
                         width: parent.width
-                        height: Theme.dp(28)
-
-                        LText {
-                            anchors.left: parent.left
-                            anchors.verticalCenter: parent.verticalCenter
-                            role: "titleMedium"
-                            weight: 620
-                            text: "Kategori Pembersihan Aman"
-                        }
-
-                        LText {
-                            anchors.right: parent.right
-                            anchors.verticalCenter: parent.verticalCenter
-                            role: "labelSmall"
-                            color: Theme.subtext
-                            text: "Centang item lalu klik Bersihkan • Klik \"Lihat rincian\" untuk preview"
+                        wrapMode: Text.WordWrap
+                        role: "bodyMedium"
+                        text: "Ruang dibebaskan (perubahan ruang kosong): " + Format.size(page.cleanupResult?.freedBytes) +
+                              (page.cleanupResult?.measurementPartial ? " · Pengukuran sebagian" : "")
+                    }
+                    Repeater {
+                        model: page.cleanupResult?.results || []
+                        delegate: LText {
+                            required property var modelData
+                            width: resultCol.width
+                            wrapMode: Text.Wrap
+                            textFormat: Text.PlainText
+                            role: "bodySmall"
+                            color: modelData.ok ? Theme.success : Theme.error
+                            text: modelData.title + " · " + (modelData.ok ? "Berhasil" : "Gagal") +
+                                  (modelData.detail ? "\n" + modelData.detail : "")
                         }
                     }
+                }
+            }
 
-                    Repeater {
-                        model: page.items
-
-                        CleanupItemRow {
-                            required property var modelData
-
-                            width: catCol.width
-                            item: modelData
-                            checked: page.isSelected(modelData.id)
-                            busy: page.app.cleanerBusy
-                            onToggled: (id) => page.toggleId(id)
+            Repeater {
+                model: [{ title: "Pembersihan aman", items: page.safeItems },
+                        { title: "Perlu diperiksa", items: page.reviewItems }]
+                delegate: Rectangle {
+                    required property var modelData
+                    visible: modelData.items.length > 0
+                    width: mainCol.width
+                    height: catCol.implicitHeight + Theme.dp(36)
+                    radius: Theme.shapeLg
+                    color: Theme.surfaceLow
+                    border.color: Theme.outline
+                    Column {
+                        id: catCol
+                        x: Theme.dp(18)
+                        y: Theme.dp(18)
+                        width: parent.width - Theme.dp(36)
+                        spacing: Theme.dp(10)
+                        LText { role: "titleMedium"; text: parent.parent.modelData.title }
+                        Repeater {
+                            model: catCol.parent.modelData.items
+                            CleanupItemRow {
+                                required property var modelData
+                                width: catCol.width
+                                item: modelData
+                                checked: page.selectedIds.includes(modelData.id)
+                                busy: page.app.cleanerBusy
+                                onToggled: id => page.toggleId(id)
+                            }
                         }
                     }
                 }
@@ -346,13 +319,13 @@ Item {
                             LText {
                                 role: "titleMedium"
                                 weight: 620
-                                text: "Folder Terbesar di /home"
+                                text: "Folder terbesar di folder pribadi"
                             }
 
                             LText {
                                 role: "labelSmall"
                                 color: Theme.subtext
-                                text: "Klik tombol buka untuk menelusuri langsung di file manager"
+                                text: "Persentase dibanding total ukuran semua subfolder langsung yang terbaca, termasuk folder tersembunyi."
                             }
                         }
                     }
@@ -402,7 +375,7 @@ Item {
                                 anchors.verticalCenter: parent.verticalCenter
                                 height: Theme.dp(6)
                                 thickness: Theme.dp(5)
-                                value: Math.max(0.02, Math.min(1.0, (modelData.pct || 0) / 100.0))
+                                value: Math.max(0, Math.min(1.0, modelData.pct / 100.0))
                                 color: Theme.primary
                                 trackColor: Theme.surfaceHighest
                             }
@@ -422,7 +395,7 @@ Item {
                                     tabular: true
                                     width: Theme.dp(78)
                                     horizontalAlignment: Text.AlignRight
-                                    text: page.fmtSize(modelData.bytes)
+                                    text: Format.size(modelData.bytes)
                                 }
 
                                 LText {
@@ -432,7 +405,7 @@ Item {
                                     color: Theme.subtext
                                     width: Theme.dp(40)
                                     horizontalAlignment: Text.AlignRight
-                                    text: (modelData.pct || 0).toFixed(0) + "%"
+                                    text: modelData.pct.toFixed(1) + "%"
                                 }
 
                                 IconButton {
@@ -441,6 +414,9 @@ Item {
                                     size: "xs"
                                     icon: "open_in_new"
                                     tooltip: "Buka " + modelData.path
+                                    activeFocusOnTab: true
+                                    Keys.onReturnPressed: clicked()
+                                    Keys.onSpacePressed: clicked()
                                     onClicked: page.app.call("open_path", { path: modelData.path }, (res) => {
                                         if (!res || !res.ok)
                                             page.win.toast("Gagal membuka folder");
@@ -454,9 +430,71 @@ Item {
         }
     }
 
-    ConfirmActionDialog {
+    Controls.Dialog {
         id: confirmCleanDlg
-
-        onConfirmed: page.executeClean()
+        anchors.centerIn: parent
+        modal: true
+        focus: true
+        width: Math.min(page.width - Theme.dp(40), Theme.dp(575))
+        padding: Theme.dp(16)
+        closePolicy: Controls.Popup.CloseOnEscape
+        onOpened: cancelButton.forceActiveFocus()
+        onClosed: page.pendingItems = []
+        background: Rectangle {
+            color: Theme.surfaceHigh
+            radius: Theme.shapeLg
+            border.color: Theme.error
+        }
+        header: LText {
+            padding: Theme.dp(16)
+            role: "titleMedium"
+            text: "Konfirmasi pembersihan"
+        }
+        contentItem: Controls.ScrollView {
+            implicitHeight: Math.min(confirmation.implicitHeight, Math.max(Theme.dp(90), page.height - Theme.dp(175)))
+            contentWidth: availableWidth
+            Controls.TextArea {
+                id: confirmation
+                readOnly: true
+                selectByMouse: true
+                wrapMode: TextEdit.Wrap
+                textFormat: TextEdit.PlainText
+                color: Theme.text
+                background: null
+                text: page.pendingItems.map(it => "• " + it.title + " — " + Format.size(it.reclaimableBytes) +
+                    (it.id === "config_backups" ? "\n" + (it.details || []).join("\n") : "")).join("\n\n") +
+                    "\n\nTarget yang dibersihkan akan dihapus permanen." +
+                    (page.pendingItems.some(it => it.id === "trash") ? "\nIsi Tempat Sampah tidak bisa dipulihkan dari sana setelah dikosongkan." : "")
+            }
+        }
+        footer: Item {
+            implicitHeight: Theme.dp(56)
+            Row {
+                anchors.right: parent.right
+                anchors.rightMargin: Theme.dp(16)
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: Theme.dp(8)
+                Button {
+                    id: cancelButton
+                    text: "Batal"
+                    variant: "outlined"
+                    activeFocusOnTab: true
+                    onClicked: confirmCleanDlg.close()
+                    Keys.onReturnPressed: clicked()
+                    Keys.onSpacePressed: clicked()
+                }
+                Button {
+                    text: page.cleanLabel(page.pendingItems)
+                    danger: true
+                    activeFocusOnTab: true
+                    onClicked: {
+                        page.executeClean();
+                        confirmCleanDlg.close();
+                    }
+                    Keys.onReturnPressed: clicked()
+                    Keys.onSpacePressed: clicked()
+                }
+            }
+        }
     }
 }

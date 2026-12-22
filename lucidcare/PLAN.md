@@ -124,3 +124,13 @@
 
 **Kriteria Selesai:**
 - LucidCare dapat diluncurkan langsung dari `lucidlens` / dock, merespons cepat, stabil, dan bebas warning/memory leak.
+
+---
+
+## Tambahan — Startup pada Apps
+
+1. Gunakan singleton `Startup` dan `Prefs` milik Lucid Settings agar daftar dan sakelar tetap sinkron.
+2. Tampilkan aplikasi login Hyprland dan entri XDG autostart beserta status, pencarian, dan sumbernya.
+3. Sediakan tambah aplikasi, hidup/matikan, serta hapus dari startup dengan konfirmasi. Penghapusan startup tidak menghapus paket.
+4. Tampilkan status pengaktifan XDG global dan gunakan mekanisme `startuptool.py` yang sudah membatasi perubahan pada konfigurasi pengguna.
+5. Verifikasi LucidCare terbuka tanpa error QML dan bahwa konfigurasi startup aktif tidak berubah selama pemeriksaan.

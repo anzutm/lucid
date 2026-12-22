@@ -1,161 +1,148 @@
 import QtQuick
+import QtQuick.Controls as Controls
 import qs
 import qs.lucidui
+import "BtrfsSnapshots.js" as Snapshots
 
-// Single row representing a Snapper Btrfs snapshot.
 Rectangle {
     id: row
-
-    property var snapshot: ({})
+    required property var members
     property bool busy: false
+    property bool expanded: false
+    property var unlocked: ({})
+    readonly property bool paired: members.length === 2
+    readonly property var first: members[0]
+    readonly property var latest: members[members.length - 1]
+    readonly property string numbers: members.map(s => "#" + s.number).join(" / ")
+    readonly property bool locked: members.some(s => s.important && !unlocked[s.number])
 
-    signal deleteRequested(var snapshot)
+    signal menuRequested(Item anchor, var members)
+    signal deleteRequested(var members)
 
-    readonly property string snapType: snapshot.type || "single"
-    readonly property color typeBg: {
-        if (snapType === "pre")
-            return Theme.alpha(Theme.warning, 0.2);
-        if (snapType === "post")
-            return Theme.alpha(Theme.success, 0.2);
-        return Theme.secondaryContainer;
-    }
-    readonly property color typeFg: {
-        if (snapType === "pre")
-            return Theme.warning;
-        if (snapType === "post")
-            return Theme.success;
-        return Theme.fgSecondaryContainer;
-    }
-
-    implicitHeight: Math.max(Theme.dp(58), infoCol.implicitHeight + Theme.dp(20))
+    implicitHeight: content.implicitHeight + Theme.dp(20)
     radius: Theme.shapeMd
     color: Theme.surfaceContainer
 
-    // Left: Snapshot number pill
-    Rectangle {
-        id: numPill
-
-        anchors.left: parent.left
-        anchors.leftMargin: Theme.dp(12)
-        anchors.verticalCenter: parent.verticalCenter
-        width: Math.max(Theme.dp(50), numLbl.implicitWidth + Theme.dp(16))
-        height: Theme.dp(32)
-        radius: Theme.rad(10)
-        color: Theme.primaryContainer
-
-        LText {
-            id: numLbl
-
-            anchors.centerIn: parent
-            role: "labelLarge"
-            weight: 700
-            tabular: true
-            color: Theme.fgPrimaryContainer
-            text: "#" + row.snapshot.number
-        }
-    }
-
-    // Center: Description + metadata
     Column {
-        id: infoCol
+        id: content
+        width: parent.width - Theme.dp(24)
+        x: Theme.dp(12)
+        y: Theme.dp(10)
+        spacing: Theme.dp(8)
 
-        anchors.left: numPill.right
-        anchors.leftMargin: Theme.dp(12)
-        anchors.right: rightBox.left
-        anchors.rightMargin: Theme.dp(12)
-        anchors.verticalCenter: parent.verticalCenter
-        spacing: Theme.dp(3)
+        Item {
+            width: parent.width
+            height: Math.max(summary.implicitHeight, actions.implicitHeight)
 
-        Row {
+            Column {
+                id: summary
+                anchors.left: parent.left
+                anchors.right: actions.left
+                anchors.rightMargin: Theme.dp(10)
+                spacing: Theme.dp(3)
+                LText {
+                    width: parent.width
+                    elide: Text.ElideRight
+                    role: "bodyMedium"
+                    weight: 620
+                    text: Snapshots.title(row.first.description)
+                }
+                LText {
+                    width: parent.width
+                    elide: Text.ElideRight
+                    role: "bodySmall"
+                    color: Theme.subtext
+                    text: row.numbers + " · " + Snapshots.relativeDate(row.latest.date, new Date()) +
+                          (row.members.some(s => s.important) ? (row.locked ? " · Penting · Terkunci" : " · Penting · Kunci terbuka") : "")
+                    HoverHandler { id: dateHover }
+                    Controls.ToolTip.visible: dateHover.hovered
+                    Controls.ToolTip.text: row.members.map(s => "#" + s.number + " · " + (s.date || "Tanggal tidak tersedia")).join("\n")
+                }
+            }
+
+            Row {
+                id: actions
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: Theme.dp(4)
+                IconButton {
+                    icon: row.expanded ? "expand_less" : "expand_more"
+                    size: "s"
+                    tooltip: row.expanded ? "Lipat rincian" : "Buka rincian"
+                    activeFocusOnTab: true
+                    onClicked: row.expanded = !row.expanded
+                    Keys.onReturnPressed: clicked()
+                    Keys.onSpacePressed: clicked()
+                }
+                IconButton {
+                    id: more
+                    icon: "more_vert"
+                    size: "s"
+                    tooltip: "Opsi snapshot " + row.numbers
+                    activeFocusOnTab: true
+                    onClicked: row.menuRequested(more, row.members)
+                    Keys.onReturnPressed: clicked()
+                    Keys.onSpacePressed: clicked()
+                }
+            }
+        }
+
+        Column {
+            visible: row.expanded
             width: parent.width
             spacing: Theme.dp(8)
-
-            LText {
-                anchors.verticalCenter: parent.verticalCenter
-                role: "bodyMedium"
-                weight: 600
-                elide: Text.ElideRight
-                width: Math.min(implicitWidth, parent.width - Theme.dp(130))
-                text: row.snapshot.description || "(tanpa deskripsi)"
-            }
-
-            Rectangle {
-                anchors.verticalCenter: parent.verticalCenter
-                height: Theme.dp(20)
-                width: typeText.implicitWidth + Theme.dp(12)
-                radius: Theme.pill(height)
-                color: row.typeBg
-
-                LText {
-                    id: typeText
-
-                    anchors.centerIn: parent
-                    role: "labelSmall"
-                    weight: 600
-                    color: row.typeFg
-                    text: row.snapType + (row.snapshot.preNumber ? (" #" + row.snapshot.preNumber) : "")
+            Repeater {
+                model: row.expanded ? row.members : []
+                delegate: Column {
+                    required property var modelData
+                    readonly property bool protectedSnap: modelData.active || modelData.default
+                    width: parent.width
+                    spacing: Theme.dp(4)
+                    Divider { width: parent.width }
+                    LText {
+                        width: parent.width
+                        role: "labelLarge"
+                        text: "#" + modelData.number +
+                              (modelData.type === "pre" ? " · Sebelum" : modelData.type === "post" ? " · Sesudah" : "") +
+                              (modelData.important ? " · Penting" : "") +
+                              (parent.protectedSnap ? " · Aktif atau bawaan" : "")
+                    }
+                    LText {
+                        width: parent.width
+                        role: "bodySmall"
+                        color: Theme.subtext
+                        text: Snapshots.relativeDate(modelData.date, new Date())
+                        HoverHandler { id: fullDateHover }
+                        Controls.ToolTip.visible: fullDateHover.hovered
+                        Controls.ToolTip.text: modelData.date || "Tanggal tidak tersedia"
+                    }
+                    Controls.TextArea {
+                        width: parent.width
+                        readOnly: true
+                        selectByMouse: true
+                        padding: 0
+                        wrapMode: TextEdit.Wrap
+                        textFormat: TextEdit.PlainText
+                        text: modelData.description || "(tanpa deskripsi)"
+                        color: Theme.text
+                        font: detailFont.font
+                        background: null
+                    }
+                    LText { id: detailFont; role: "bodyMedium"; visible: false }
+                    Button {
+                        text: "Hapus #" + modelData.number
+                        icon: "delete"
+                        size: "xs"
+                        variant: "outlined"
+                        danger: true
+                        disabled: row.busy || parent.protectedSnap || (modelData.important && !row.unlocked[modelData.number])
+                        activeFocusOnTab: !disabled
+                        onClicked: row.deleteRequested([modelData])
+                        Keys.onReturnPressed: clicked()
+                        Keys.onSpacePressed: clicked()
+                    }
                 }
             }
-
-            Rectangle {
-                visible: !!row.snapshot.important
-                anchors.verticalCenter: parent.verticalCenter
-                height: Theme.dp(20)
-                width: impText.implicitWidth + Theme.dp(12)
-                radius: Theme.pill(height)
-                color: Theme.alpha(Theme.primary, 0.2)
-
-                LText {
-                    id: impText
-
-                    anchors.centerIn: parent
-                    role: "labelSmall"
-                    weight: 600
-                    color: Theme.primary
-                    text: "penting"
-                }
-            }
-        }
-
-        LText {
-            width: parent.width
-            role: "bodySmall"
-            color: Theme.subtext
-            tabular: true
-            elide: Text.ElideRight
-            text: {
-                const parts = [];
-                if (row.snapshot.date)
-                    parts.push(row.snapshot.date);
-                if (row.snapshot.cleanup)
-                    parts.push("cleanup: " + row.snapshot.cleanup);
-                if (row.snapshot.user)
-                    parts.push("user: " + row.snapshot.user);
-                return parts.join("  •  ");
-            }
-        }
-    }
-
-    // Right: Delete action
-    Row {
-        id: rightBox
-
-        anchors.right: parent.right
-        anchors.rightMargin: Theme.dp(10)
-        anchors.verticalCenter: parent.verticalCenter
-        spacing: Theme.dp(6)
-
-        IconButton {
-            anchors.verticalCenter: parent.verticalCenter
-            variant: "standard"
-            size: "s"
-            icon: "delete"
-            disabled: row.busy || !!row.snapshot.active || !!row.snapshot.default
-            tintOverride: Theme.error
-            tooltip: (row.snapshot.active || row.snapshot.default)
-                     ? "Snapshot aktif tidak dapat dihapus"
-                     : ("Hapus snapshot #" + row.snapshot.number)
-            onClicked: row.deleteRequested(row.snapshot)
         }
     }
 }

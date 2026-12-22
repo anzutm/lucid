@@ -23,6 +23,7 @@ Scope {
     property var btrfs: null
     property var system: null
     property var cleaner: null
+    property var apps: null
     property bool btrfsBusy: false
     property bool systemBusy: false
     property bool cleanerBusy: false
@@ -109,6 +110,11 @@ Scope {
             return;
         }
 
+        if (m.ev === "apps") {
+            app.apps = m;
+            return;
+        }
+
         if (m.ev) {
             app.eventReceived(m);
             return;
@@ -165,6 +171,7 @@ Scope {
             app.refreshSystem();
         else if (page === "cleaner")
             app.refreshCleaner();
+        // AppsPage routes refresh to its current Terpasang/Riwayat/Startup view.
     }
 
     Component.onCompleted: {

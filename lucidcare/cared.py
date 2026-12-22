@@ -21,6 +21,8 @@ import threading
 import time
 from typing import Any
 
+import apps as care_apps
+
 
 EMIT_LOCK = threading.Lock()
 
@@ -69,15 +71,17 @@ class TelemetryCollector:
         self._prev_cpu: tuple[int, int] | None = None
         self._cpu_model = self._detect_cpu_model()
         self._cpu_cores = os.cpu_count() or 1
+        self._gpu_slowdown_c: float | None = None
+        self._gpu_limit_probed = False
         self._nvidia_pci = self._find_pci_gpu("0x10de")
         self._intel_drm = self._find_intel_drm_card()
         self._has_nvidia_smi = shutil.which("nvidia-smi") is not None
         # Rolling 60-second history (30 samples @ 2s)
         self._hist_cpu_pct: deque[float] = deque(maxlen=30)
-        self._hist_cpu_temp: deque[float] = deque(maxlen=30)
+        self._hist_cpu_temp: deque[float | None] = deque(maxlen=30)
         self._hist_ram_pct: deque[float] = deque(maxlen=30)
-        self._hist_gpu_temp: deque[float] = deque(maxlen=30)
-        self._hist_gpu_watts: deque[float] = deque(maxlen=30)
+        self._hist_gpu_temp: deque[float | None] = deque(maxlen=30)
+        self._hist_gpu_watts: deque[float | None] = deque(maxlen=30)
 
     @staticmethod
     def _detect_cpu_model() -> str:
@@ -138,6 +142,7 @@ class TelemetryCollector:
     @staticmethod
     def _temps() -> dict[str, float | None]:
         cpu_temp: float | None = None
+        cpu_limit: float | None = None
         nvme_temp: float | None = None
         wifi_temp: float | None = None
 
@@ -147,16 +152,18 @@ class TelemetryCollector:
             if t_raw <= 0:
                 continue
             t_c = round(t_raw / 1000.0, 1)
-            if name in ("coretemp", "k10temp", "zenpower"):
+            if name in ("coretemp", "k10temp", "zenpower") or (name == "acpitz" and cpu_temp is None):
                 cpu_temp = t_c
-            elif name == "acpitz" and cpu_temp is None:
-                cpu_temp = t_c
+                limit = read_int(os.path.join(hwmon, "temp1_max"), -1)
+                if limit <= 0:
+                    limit = read_int(os.path.join(hwmon, "temp1_crit"), -1)
+                cpu_limit = limit / 1000 if limit > 0 else None
             elif name == "nvme" and nvme_temp is None:
                 nvme_temp = t_c
             elif ("mt79" in name or "iwlwifi" in name) and wifi_temp is None:
                 wifi_temp = t_c
 
-        return {"cpu": cpu_temp, "nvme": nvme_temp, "wifi": wifi_temp}
+        return {"cpu": cpu_temp, "cpuLimitC": cpu_limit, "nvme": nvme_temp, "wifi": wifi_temp}
 
     @staticmethod
     def _memory() -> dict[str, Any]:
@@ -331,6 +338,14 @@ class TelemetryCollector:
             except ValueError:
                 return 0
 
+        if not self._gpu_limit_probed:
+            self._gpu_limit_probed = True
+            rc, thermal, _ = run_cmd(["nvidia-smi", "-q", "-d", "TEMPERATURE"], timeout=2.0)
+            if rc == 0:
+                match = re.search(r"GPU Slowdown Temp\s*:\s*([0-9.]+) C", thermal)
+                if match:
+                    self._gpu_slowdown_c = float(match.group(1))
+
         # Collect processes using VRAM or GPU engine (both graphics & compute)
         proc_map: dict[int, dict[str, Any]] = {}
 
@@ -391,9 +406,9 @@ class TelemetryCollector:
             "tempC": to_float(cols[3]),
             "watts": to_float(cols[4]),
             "powerLimitW": to_float(cols[5]),
-            "utilPct": to_int(cols[6]),
-            "vramUsedMb": to_int(cols[7]),
-            "vramTotalMb": to_int(cols[8]),
+            "utilPct": to_float(cols[6]),
+            "vramUsedMb": to_float(cols[7]),
+            "vramTotalMb": to_float(cols[8]),
             "processes": processes,
         }
 
@@ -406,17 +421,11 @@ class TelemetryCollector:
         dgpu = self._nvidia_dgpu()
 
         self._hist_cpu_pct.append(cpu_pct)
-        if temps["cpu"] is not None:
-            self._hist_cpu_temp.append(temps["cpu"])
+        self._hist_cpu_temp.append(temps["cpu"])
         self._hist_ram_pct.append(mem["usedPct"])
-        if dgpu.get("awake") and dgpu.get("tempC") is not None:
-            self._hist_gpu_temp.append(float(dgpu["tempC"]))
-        elif dgpu.get("present"):
-            self._hist_gpu_temp.append(0.0)
-        if dgpu.get("awake") and dgpu.get("watts") is not None:
-            self._hist_gpu_watts.append(float(dgpu["watts"]))
-        elif dgpu.get("present"):
-            self._hist_gpu_watts.append(0.0)
+        if dgpu.get("present"):
+            self._hist_gpu_temp.append(dgpu.get("tempC") if dgpu.get("awake") else None)
+            self._hist_gpu_watts.append(dgpu.get("watts") if dgpu.get("awake") else None)
 
         return {
             "ev": "telemetry",
@@ -435,7 +444,7 @@ class TelemetryCollector:
             "disk": self._disk_root(),
             "power": self._power(),
             "igpu": self._intel_igpu(),
-            "dgpu": dgpu,
+            "dgpu": {**dgpu, "thermalLimitC": self._gpu_slowdown_c},
             "history": {
                 "cpuPct": list(self._hist_cpu_pct),
                 "cpuTemp": list(self._hist_cpu_temp),
@@ -640,6 +649,29 @@ class BtrfsManager:
         snaps.sort(key=lambda x: -x["number"])
         return snaps
 
+    @staticmethod
+    def _last_limine_sync() -> float | None:
+        rc, out, _ = run_cmd([
+            "journalctl", "-u", "limine-snapper-sync.service", "--no-pager",
+            "--grep=^Updated: .*limine[.]conf$", "-n", "1", "-o", "json",
+        ], timeout=2.0)
+        if rc == 0 and out.strip():
+            try:
+                return int(json.loads(out.splitlines()[-1])["__REALTIME_TIMESTAMP"]) / 1_000_000
+            except (TypeError, ValueError, KeyError):
+                pass
+        return None
+
+    def snapshot_changes(self, config: str, pre: int, post: int) -> dict[str, Any]:
+        cfg = self._validate_config(config)
+        if not 0 < pre < post:
+            return {"ok": False, "detail": "Nomor pasangan snapshot tidak valid"}
+        rc, out, err = run_cmd(["snapper", "-c", cfg, "status", f"{pre}..{post}"], timeout=45.0)
+        if rc != 0:
+            return {"ok": False, "detail": (err or out).strip() or "Gagal membaca perubahan snapshot"}
+        lines = out.splitlines()
+        return {"ok": True, "lines": lines[:2000], "count": len(lines)}
+
     def collect_overview(self, config: str = "root") -> dict[str, Any]:
         configs = self._list_configs()
         cfg_names = [c.get("config", "") for c in configs if c.get("config")]
@@ -681,6 +713,7 @@ class BtrfsManager:
             "allocation": self._parse_btrfs_df(),
             "subvolumes": self._parse_subvolumes(),
             "services": services,
+            "lastLimineSync": self._last_limine_sync(),
             "snapshots": snapshots,
             "needsAuth": needs_auth,
             "hasCachedSnapshots": len(snapshots) > 0 and needs_auth,
@@ -757,21 +790,34 @@ class BtrfsManager:
 
         return {"ok": True, "number": snap_num}
 
-    def delete_snapshot(self, config: str, number: int) -> dict[str, Any]:
+    def delete_snapshot(self, config: str, number: int, post: int | None = None) -> dict[str, Any]:
         cfg = self._validate_config(config)
         if not isinstance(number, int) or number <= 0:
             return {"ok": False, "error": "invalid", "detail": "Nomor snapshot tidak valid"}
 
-        rc, out, err = run_cmd(["pkexec", "snapper", "-c", cfg, "delete", "--sync", str(number)], timeout=120.0)
-        if rc != 0:
-            if rc in (126, 127):
-                return {"ok": False, "error": "denied", "detail": "Autentikasi dibatalkan"}
-            return {"ok": False, "error": "delete_failed", "detail": (err or out).strip() or f"exit {rc}"}
+        numbers = [number]
+        if post is not None:
+            cached = self._cached_snapshots.get(cfg, [])
+            pre_snap = next((s for s in cached if s["number"] == number and s["type"] == "pre"), None)
+            post_snap = next((s for s in cached if s["number"] == post and s["type"] == "post"), None)
+            if (not pre_snap or not post_snap or str(post_snap["preNumber"]) != str(number)
+                    or any(s["active"] or s["default"] for s in (pre_snap, post_snap))):
+                return {"ok": False, "detail": "Pasangan berubah atau dilindungi. Segarkan daftar snapshot."}
+            numbers.append(post)
 
-        # Update cached snapshot list
-        if cfg in self._cached_snapshots:
-            self._cached_snapshots[cfg] = [s for s in self._cached_snapshots[cfg] if s.get("number") != number]
-        return {"ok": True, "deleted": number}
+        deleted = []
+        # Delete the post first so a second failure leaves the pre intact.
+        for target in reversed(numbers):
+            rc, out, err = run_cmd(["pkexec", "snapper", "-c", cfg, "delete", "--sync", str(target)], timeout=120.0)
+            if rc != 0:
+                detail = "Autentikasi dibatalkan" if rc in (126, 127) else (err or out).strip() or f"exit {rc}"
+                if deleted:
+                    detail = f"Snapshot #{deleted[0]} dihapus, tetapi #{target} gagal: {detail}"
+                return {"ok": False, "detail": detail, "deletedNumbers": deleted}
+            deleted.append(target)
+            if cfg in self._cached_snapshots:
+                self._cached_snapshots[cfg] = [s for s in self._cached_snapshots[cfg] if s["number"] != target]
+        return {"ok": True, "deleted": number, "deletedNumbers": deleted}
 
     def run_limine_sync(self) -> dict[str, Any]:
         if not self._has_limine_sync:
@@ -852,8 +898,8 @@ class SystemManager:
     @staticmethod
     def _grouped_journal_errors() -> dict[str, Any]:
         rc, out, _ = run_cmd(["journalctl", "-b", "-p", "err", "-o", "json", "--no-pager", "-n", "1200"], timeout=3.0)
-        if rc != 0 or not out.strip():
-            return {"total": 0, "uniqueCount": 0, "groups": []}
+        if rc != 0:
+            return {"available": False, "total": 0, "uniqueCount": 0, "groups": []}
 
         groups: dict[tuple[str, str], dict[str, Any]] = {}
         total = 0
@@ -894,12 +940,13 @@ class SystemManager:
                     g["lastTs"] = ts_sec
                     g["message"] = msg
 
-        ordered = sorted(groups.values(), key=lambda x: (-x["count"], -x["lastTs"]))[:20]
+        ordered = sorted(groups.values(), key=lambda x: (-x["count"], -x["lastTs"]))
         for g in ordered:
             g["lastSeen"] = time.strftime("%H:%M:%S", time.localtime(g["lastTs"])) if g["lastTs"] > 0 else ""
             g.pop("lastTs", None)
 
-        return {"total": total, "uniqueCount": len(groups), "groups": ordered}
+        return {"available": True, "total": total, "limitReached": len(out.splitlines()) >= 1200,
+                "uniqueCount": len(groups), "groups": ordered}
 
     @staticmethod
     def _scan_pacnew() -> list[dict[str, Any]]:
@@ -955,6 +1002,29 @@ class SystemManager:
             raise ValueError("File tidak ditemukan")
         return norm
 
+    def _scheduler_choices(self) -> list[str] | None:
+        if not self._has_scxctl:
+            return None
+        rc, out, _ = run_cmd(["scxctl", "list"], timeout=2.0)
+        match = re.search(r"supported schedulers:\s*(\[[^\n]*\])", out, re.I)
+        if rc != 0 or not match:
+            return None
+        try:
+            return list(dict.fromkeys(
+                name for name in json.loads(match.group(1))
+                if isinstance(name, str) and re.fullmatch(r"[a-z0-9_-]+", name)
+            ))
+        except (ValueError, TypeError):
+            return None
+
+    def _scheduler_controller(self) -> tuple[str, str]:
+        rc, out, _ = run_cmd(["scxctl", "get"], timeout=2.0)
+        if rc == 0:
+            match = re.search(r"running\s+(\S+)(?:\s+in\s+(\S+)\s+mode)?", out, re.I)
+            if match:
+                return match[1].lower(), (match[2] or "auto").lower()
+        return "", ""
+
     def collect_overview(self) -> dict[str, Any]:
         failed_sys = self._failed_units(user=False)
         failed_usr = self._failed_units(user=True)
@@ -963,17 +1033,14 @@ class SystemManager:
 
         scx_state = read_text("/sys/kernel/sched_ext/state", "unavailable")
         scx_ops = read_text("/sys/kernel/sched_ext/root/ops", "") if scx_state == "enabled" else ""
-        scx_active_name = ""
-        scx_active_mode = ""
-        if self._has_scxctl:
-            rc_g, out_g, _ = run_cmd(["scxctl", "get"], timeout=2.0)
-            if rc_g == 0 and out_g.strip() and "no scx scheduler" not in out_g.lower():
-                # e.g. "running Lavd in Auto mode"
-                m_g = re.search(r"running\s+(\S+)(?:\s+in\s+(\S+)\s+mode)?", out_g.strip(), re.IGNORECASE)
-                if m_g:
-                    scx_active_name = m_g.group(1).lower()
-                    scx_active_mode = (m_g.group(2) or "auto").lower()
-        _, ananicy_out, _ = run_cmd(["systemctl", "is-active", "ananicy-cpp.service"], timeout=1.5)
+        scx_active_name, scx_active_mode = self._scheduler_controller() if self._has_scxctl else ("", "")
+        scheduler_choices = self._scheduler_choices()
+        modes = []
+        if scx_active_name and scheduler_choices and scx_active_name in scheduler_choices:
+            rc, out, _ = run_cmd(["scxctl", "modes", "--sched", scx_active_name], timeout=2.0)
+            match = re.search(r"modes configured for [^:\n]+:\s*\[([^\]]*)\]", out, re.I)
+            if rc == 0 and match:
+                modes = [name.strip().lower() for name in match[1].split(",") if name.strip()]
         _, scx_ldr_out, _ = run_cmd(["systemctl", "is-enabled", "scx_loader.service"], timeout=1.5)
 
         with self._updates_lock:
@@ -995,7 +1062,9 @@ class SystemManager:
                 "scxName": scx_active_name,
                 "scxMode": scx_active_mode,
                 "scxLoaderEnabled": scx_ldr_out.strip() == "enabled",
-                "ananicyActive": ananicy_out.strip() == "active",
+                "choices": scheduler_choices,
+                "modes": modes,
+                "managed": scx_state == "enabled" and bool(scx_active_name),
                 "hasScxctl": self._has_scxctl,
             },
             "tools": {
@@ -1011,34 +1080,33 @@ class SystemManager:
             return {"ok": False, "error": "missing", "detail": "scxctl tidak ditemukan"}
         sched = (sched or "").strip().lower()
         mode = (mode or "auto").strip().lower()
-        allowed_scheds = {"none", "default", "eevdf_default", "lavd", "bpfland", "flash", "rusty", "cosmos", "p2dq"}
+        allowed_scheds = {"none", "default", "eevdf_default", *(self._scheduler_choices() or [])}
         allowed_modes = {"auto", "gaming", "lowlatency", "powersave", "server"}
         if sched not in allowed_scheds:
             return {"ok": False, "error": "invalid", "detail": f"Scheduler tidak dikenal: {sched}"}
         if mode not in allowed_modes:
             mode = "auto"
 
-        if sched in ("none", "default", "eevdf_default"):
-            rc, out, err = run_cmd(["scxctl", "stop"], timeout=60.0)
-            if rc != 0:
-                msg = (err or out).strip()
-                if "no scx" in msg.lower() or "not running" in msg.lower():
-                    return {"ok": True, "sched": "default", "mode": ""}
-                return {"ok": False, "error": "scx_failed", "detail": msg or f"exit {rc}"}
-            return {"ok": True, "sched": "default", "mode": ""}
+        state = read_text("/sys/kernel/sched_ext/state", "unavailable")
+        if state not in {"enabled", "disabled"}:
+            return {"ok": False, "detail": "Status scheduler kernel tidak tersedia"}
+        if state == "enabled" and not self._scheduler_controller()[0]:
+            return {"ok": False, "detail": "Scheduler aktif dikelola di luar scx_loader"}
 
-        is_running = read_text("/sys/kernel/sched_ext/state", "") == "enabled"
-        sub = "switch" if is_running else "start"
-        rc, out, err = run_cmd(["scxctl", sub, "--sched", sched, "--mode", mode], timeout=60.0)
+        if sched in ("none", "default", "eevdf_default"):
+            if state == "disabled":
+                return {"ok": True, "sched": "default", "mode": ""}
+            command = ["scxctl", "stop"]
+        else:
+            command = ["scxctl", "switch" if state == "enabled" else "start",
+                       "--sched", sched, "--mode", mode]
+
+        rc, out, err = run_cmd(command, timeout=60.0)
         if rc != 0:
-            # Fallback to start if switch failed because daemon stopped
-            if sub == "switch":
-                rc, out, err = run_cmd(["scxctl", "start", "--sched", sched, "--mode", mode], timeout=60.0)
-            if rc != 0:
-                msg = (err or out).strip()
-                if "denied" in msg.lower() or "not authorized" in msg.lower() or "dismissed" in msg.lower():
-                    return {"ok": False, "error": "denied", "detail": "Autentikasi Polkit dibatalkan"}
-                return {"ok": False, "error": "scx_failed", "detail": msg or f"exit {rc}"}
+            msg = (err or out).strip()
+            if any(reason in msg.lower() for reason in ("denied", "not authorized", "dismissed")):
+                return {"ok": False, "error": "denied", "detail": "Autentikasi admin dibatalkan atau ditolak"}
+            return {"ok": False, "error": "scx_failed", "detail": msg or f"exit {rc}"}
         return {"ok": True, "sched": sched, "mode": mode}
 
     def check_updates(self) -> dict[str, Any]:
@@ -1051,7 +1119,7 @@ class SystemManager:
             self._updates_cache["checking"] = True
             self._updates_cache["error"] = ""
 
-        rc, out, err = run_cmd(["checkupdates"], timeout=60.0)
+        rc, out, err = run_cmd(["checkupdates", "--nocolor"], timeout=60.0)
         items: list[dict[str, str]] = []
         error = ""
         # checkupdates exits 2 when no updates are available, 0 when updates exist
@@ -1068,7 +1136,7 @@ class SystemManager:
                 "checked": True,
                 "checking": False,
                 "count": len(items),
-                "items": items[:80],
+                "items": items,
                 "error": error,
                 "checkedAt": int(time.time()),
             }
@@ -1156,31 +1224,24 @@ class CleanerManager:
         self._has_xdg_open = shutil.which("xdg-open") is not None
 
     @staticmethod
-    def _path_size(path: str) -> int:
-        if not os.path.exists(path):
-            return 0
-        if os.path.isfile(path) or os.path.islink(path):
-            try:
+    def _path_size(path: str) -> int | None:
+        try:
+            if os.path.isfile(path) or os.path.islink(path):
                 return os.lstat(path).st_size
-            except OSError:
-                return 0
-        total = 0
-        stack = [path]
-        while stack:
-            cur = stack.pop()
-            try:
-                with os.scandir(cur) as it:
-                    for entry in it:
-                        try:
-                            if entry.is_symlink() or entry.is_file(follow_symlinks=False):
-                                total += entry.stat(follow_symlinks=False).st_size
-                            elif entry.is_dir(follow_symlinks=False):
-                                stack.append(entry.path)
-                        except OSError:
-                            pass
-            except OSError:
-                pass
-        return total
+            total = 0
+            stack = [path]
+            while stack:
+                with os.scandir(stack.pop()) as entries:
+                    for entry in entries:
+                        if entry.is_symlink() or entry.is_file(follow_symlinks=False):
+                            total += entry.stat(follow_symlinks=False).st_size
+                        elif entry.is_dir(follow_symlinks=False):
+                            stack.append(entry.path)
+            return total
+        except FileNotFoundError:
+            return 0 if not os.path.lexists(path) else None
+        except OSError:
+            return None
 
     @staticmethod
     def _parse_human_size(text: str) -> int:
@@ -1213,30 +1274,27 @@ class CleanerManager:
     def _scan_pacman_cache(self) -> dict[str, Any]:
         pkg_dir = "/var/cache/pacman/pkg"
         total_b = self._path_size(pkg_dir)
-        reclaim_b = 0
-        candidates = 0
-        detail = "Cache paket pacman (/var/cache/pacman/pkg)"
+        reclaim_b = None
+        candidates = None
         if self._has_paccache:
-            rc, out, _ = run_cmd(["paccache", "-dk2"], timeout=5.0)
-            if rc == 0 and out:
-                # e.g. "==> finished dry run: 12 candidates (disk space saved: 412.50 MiB)"
-                m_cnt = re.search(r"(\d+)\s+candidates", out)
-                m_sav = re.search(r"disk space saved:\s*([^)]+)\)", out)
-                if m_cnt:
-                    candidates = int(m_cnt.group(1))
-                if m_sav:
-                    reclaim_b = self._parse_human_size(m_sav.group(1))
+            rc, out, _ = run_cmd(["env", "LC_ALL=C", "paccache", "-dk2"], timeout=5.0)
+            if rc == 0:
+                if "no candidate packages" in out:
+                    candidates, reclaim_b = 0, 0
+                else:
+                    count = re.search(r"(\d+)\s+candidates?", out)
+                    saved = re.search(r"disk space saved:\s*([^)]+)\)", out)
+                    if count:
+                        candidates = int(count.group(1))
+                    if saved:
+                        reclaim_b = self._parse_human_size(saved.group(1))
         return {
-            "id": "pacman_cache",
-            "title": "Pacman Package Cache",
-            "subtitle": f"Simpan 2 versi terakhir (paccache -rk2) • {candidates} paket lama bisa dihapus",
-            "icon": "inventory_2",
-            "needsRoot": True,
-            "bytes": total_b,
-            "reclaimableBytes": reclaim_b,
-            "count": candidates,
-            "risk": "safe",
-            "details": [detail] if candidates > 0 else [],
+            "id": "pacman_cache", "title": "Cache paket Pacman",
+            "subtitle": "Dua versi terakhir setiap paket tetap disimpan",
+            "icon": "inventory_2", "needsRoot": True, "bytes": total_b,
+            "reclaimableBytes": reclaim_b, "count": candidates, "risk": "safe",
+            "canClean": bool(candidates and candidates > 0),
+            "details": [pkg_dir, "paccache -rk2"],
         }
 
     def _scan_paru_cache(self) -> dict[str, Any]:
@@ -1247,37 +1305,32 @@ class CleanerManager:
             for name in sorted(os.listdir(clone_dir)):
                 full = os.path.join(clone_dir, name)
                 sz = self._path_size(full)
-                total_b += sz
+                total_b = total_b + sz if total_b is not None and sz is not None else None
                 entries.append(f"paru/clone/{name}")
         return {
             "id": "paru_cache",
-            "title": "Cache Build AUR (paru)",
-            "subtitle": "Sisa folder kompilasi AUR di ~/.cache/paru/clone",
+            "title": "Cache kompilasi AUR (paru)",
+            "subtitle": "Salinan dan berkas kompilasi yang dapat dibuat ulang",
             "icon": "build",
             "needsRoot": False,
             "bytes": total_b,
             "reclaimableBytes": total_b,
             "count": len(entries),
             "risk": "safe",
-            "details": entries[:8],
+            "details": entries,
         }
 
     def _scan_journal(self) -> dict[str, Any]:
         rc, out, _ = run_cmd(["journalctl", "--disk-usage"], timeout=3.0)
         total_b = self._parse_human_size(out) if rc == 0 else 0
-        # Estimate reclaimable conservatively (~50% if over 50 MiB, else 0)
-        reclaim_b = int(total_b * 0.5) if total_b > 50 * 1024 * 1024 else 0
         return {
-            "id": "journal_logs",
-            "title": "Systemd Journal Logs",
-            "subtitle": "Pangkas log lama > 14 hari (journalctl --vacuum-time=14d)",
-            "icon": "description",
-            "needsRoot": True,
-            "bytes": total_b,
-            "reclaimableBytes": reclaim_b,
-            "count": 1 if total_b > 0 else 0,
-            "risk": "safe",
-            "details": [out.strip()] if out.strip() else [],
+            "id": "journal_logs", "title": "Log sistem",
+            "subtitle": "Hapus arsip log yang lebih lama dari 14 hari",
+            "icon": "description", "needsRoot": True,
+            "bytes": total_b if rc == 0 and out.strip() else None,
+            "reclaimableBytes": None, "count": None, "risk": "safe",
+            "canClean": rc == 0 and total_b > 0,
+            "details": ["journalctl --vacuum-time=14d"],
         }
 
     def _scan_lucid_cache(self) -> dict[str, Any]:
@@ -1289,14 +1342,13 @@ class CleanerManager:
             full = os.path.join(base, sub)
             if os.path.isdir(full):
                 sz = self._path_size(full)
-                if sz > 0:
-                    reclaim_b += sz
-                    mb = sz / (1024 * 1024)
-                    details.append(f"~/.cache/lucid/{sub} ({mb:.1f} MiB)")
+                if sz is None or sz > 0:
+                    reclaim_b = reclaim_b + sz if reclaim_b is not None and sz is not None else None
+                    details.append(f"~/.cache/lucid/{sub}")
         return {
             "id": "lucid_cache",
-            "title": "Cache Thumbnail & Wallpaper Lucid",
-            "subtitle": "Hanya membersihkan cache regenerable (wallpaper-fit, thumbs, live-frames, art); warna & konfigurasi tetap aman",
+            "title": "Cache gambar Lucid",
+            "subtitle": "Bersihkan gambar cache yang dapat dibuat ulang",
             "icon": "photo_library",
             "needsRoot": False,
             "bytes": total_b,
@@ -1312,20 +1364,20 @@ class CleanerManager:
         details: list[str] = []
         for p in paths:
             sz = self._path_size(p)
-            total_b += sz
+            total_b = total_b + sz if total_b is not None and sz is not None else None
             rel = p.replace(self._home, "~", 1)
             details.append(rel)
         return {
             "id": "config_backups",
-            "title": "Backup Config Lama (.backup / .bak)",
-            "subtitle": "Folder & file backup lama di ~/.config (hypr.backup-*, quickshell.backup-*, *.bak*)",
+            "title": "Cadangan konfigurasi lama",
+            "subtitle": "Periksa setiap cadangan sebelum menghapusnya",
             "icon": "history",
             "needsRoot": False,
             "bytes": total_b,
             "reclaimableBytes": total_b,
             "count": len(paths),
             "risk": "review",
-            "details": details[:12],
+            "details": details,
         }
 
     def _scan_trash(self) -> dict[str, Any]:
@@ -1339,15 +1391,15 @@ class CleanerManager:
                 count = 0
         return {
             "id": "trash",
-            "title": "Tempat Sampah (Trash)",
-            "subtitle": "File yang sudah dibuang di ~/.local/share/Trash",
+            "title": "Tempat Sampah",
+            "subtitle": "Kosongkan berkas yang sudah dipindahkan ke Tempat Sampah",
             "icon": "delete_sweep",
             "needsRoot": False,
             "bytes": total_b,
             "reclaimableBytes": total_b,
             "count": count,
-            "risk": "safe",
-            "details": [f"{count} item di Trash"] if count > 0 else [],
+            "risk": "review",
+            "details": [trash_files, os.path.join(os.path.dirname(trash_files), "info")] if count > 0 else [],
         }
 
     def _top_home_dirs(self) -> list[dict[str, Any]]:
@@ -1394,7 +1446,8 @@ class CleanerManager:
             self._scan_paru_cache(),
             self._scan_trash(),
         ]
-        reclaim_total = sum(int(i.get("reclaimableBytes", 0)) for i in items)
+        reclaim_total = sum(i["reclaimableBytes"] or 0 for i in items)
+        reclaim_partial = any(i["reclaimableBytes"] is None for i in items)
         return {
             "ev": "cleaner",
             "ts": int(time.time()),
@@ -1406,84 +1459,130 @@ class CleanerManager:
             },
             "items": items,
             "totalReclaimableBytes": reclaim_total,
+            "reclaimablePartial": reclaim_partial,
             "topHomeDirs": self._top_home_dirs(),
         }
 
     @staticmethod
-    def _clear_dir_contents(dir_path: str) -> None:
-        if not os.path.isdir(dir_path):
-            return
-        for entry in os.scandir(dir_path):
-            try:
-                if entry.is_dir(follow_symlinks=False):
-                    shutil.rmtree(entry.path, ignore_errors=True)
-                else:
-                    os.unlink(entry.path)
-            except OSError:
-                pass
+    def _clear_dir_contents(dir_path: str) -> list[str]:
+        errors = []
+        if os.path.islink(dir_path):
+            return [f"Folder berupa tautan: {dir_path}"]
+        try:
+            with os.scandir(dir_path) as entries:
+                for entry in entries:
+                    try:
+                        if entry.is_dir(follow_symlinks=False):
+                            shutil.rmtree(entry.path)
+                        else:
+                            os.unlink(entry.path)
+                    except OSError as exc:
+                        errors.append(str(exc))
+        except FileNotFoundError:
+            pass
+        except OSError as exc:
+            errors.append(str(exc))
+        return errors
 
-    def clean_items(self, ids: list[str]) -> dict[str, Any]:
+    def clean_items(self, ids: list[str], expected_backups: list[str] | None = None) -> dict[str, Any]:
         allowed = {"pacman_cache", "paru_cache", "journal_logs", "lucid_cache", "config_backups", "trash"}
-        chosen = [i for i in ids if i in allowed]
+        chosen = list(dict.fromkeys(i for i in ids if i in allowed))
         if not chosen:
-            return {"ok": False, "error": "empty", "detail": "Pilih minimal satu kategori untuk dibersihkan"}
+            return {"ok": False, "detail": "Pilih minimal satu kategori untuk dibersihkan"}
 
-        before_used = shutil.disk_usage("/").used
-        done: list[str] = []
-        errors: list[str] = []
-
-        # 1. Batch root operations into a single pkexec prompt
-        root_cmds: list[str] = []
-        if "pacman_cache" in chosen and self._has_paccache:
-            root_cmds.append("paccache -rk2")
-        if "journal_logs" in chosen:
-            root_cmds.append("journalctl --vacuum-time=14d")
-
-        if root_cmds:
-            rc, out, err = run_cmd(["pkexec", "sh", "-c", " && ".join(root_cmds)], timeout=120.0)
-            if rc != 0:
-                if rc in (126, 127):
-                    return {"ok": False, "error": "denied", "detail": "Autentikasi pkexec dibatalkan"}
-                errors.append((err or out).strip() or f"root cleanup gagal (exit {rc})")
-            else:
-                if "pacman_cache" in chosen:
-                    done.append("pacman_cache")
-                if "journal_logs" in chosen:
-                    done.append("journal_logs")
-
-        # 2. User-owned safe cleanups
-        if "lucid_cache" in chosen:
-            base = os.path.join(self._home, ".cache", "lucid")
-            for sub in self.LUCID_REGEN_DIRS:
-                self._clear_dir_contents(os.path.join(base, sub))
-            done.append("lucid_cache")
-
-        if "paru_cache" in chosen:
-            self._clear_dir_contents(os.path.join(self._home, ".cache", "paru", "clone"))
-            done.append("paru_cache")
-
+        local_dirs = {
+            "lucid_cache": [os.path.join(self._home, ".cache", "lucid", sub) for sub in self.LUCID_REGEN_DIRS],
+            "paru_cache": [os.path.join(self._home, ".cache", "paru", "clone")],
+            "trash": [os.path.join(self._home, ".local", "share", "Trash", sub) for sub in ("files", "info")],
+        }
+        backups = self._find_backup_clutter() if "config_backups" in chosen else []
         if "config_backups" in chosen:
-            for p in self._find_backup_clutter():
+            current = [p.replace(self._home, "~", 1) for p in backups]
+            if current != expected_backups:
+                detail = "Daftar cadangan berubah. Segarkan dan periksa kembali target."
+                return {"ok": False, "detail": detail, "results": [
+                    {"id": key, "ok": False, "detail": detail if key == "config_backups" else "Belum dijalankan"}
+                    for key in chosen
+                ]}
+
+        root_paths = {
+            "pacman_cache": ["/var/cache/pacman/pkg"],
+            "journal_logs": ["/var/log/journal", "/run/log/journal"],
+        }
+        probe_dirs = {}
+        probe_failed = False
+        for key in chosen:
+            paths = backups if key == "config_backups" else local_dirs.get(key, root_paths.get(key, []))
+            for path in paths:
+                # Measure on a directory that survives cleanup, once per filesystem.
+                probe = os.path.dirname(path) if key == "config_backups" else path
+                while probe != "/" and not os.path.isdir(probe):
+                    probe = os.path.dirname(probe)
                 try:
-                    if os.path.isdir(p) and not os.path.islink(p):
-                        shutil.rmtree(p)
-                    else:
-                        os.unlink(p)
-                except OSError as exc:
-                    errors.append(f"{os.path.basename(p)}: {exc}")
-            done.append("config_backups")
+                    device = os.stat(probe).st_dev
+                    if device not in probe_dirs:
+                        probe_dirs[device] = (probe, shutil.disk_usage(probe).free)
+                except OSError:
+                    probe_failed = True
 
-        if "trash" in chosen:
-            self._clear_dir_contents(os.path.join(self._home, ".local", "share", "Trash", "files"))
-            self._clear_dir_contents(os.path.join(self._home, ".local", "share", "Trash", "info"))
-            done.append("trash")
+        outcomes: dict[str, list[str]] = {}
+        root_tasks = []
+        if "pacman_cache" in chosen:
+            if self._has_paccache:
+                root_tasks.append(("pacman_cache", "paccache -rk2"))
+            else:
+                outcomes["pacman_cache"] = ["paccache tidak tersedia"]
+        if "journal_logs" in chosen:
+            root_tasks.append(("journal_logs", "journalctl --vacuum-time=14d"))
 
-        after_used = shutil.disk_usage("/").used
-        freed = max(0, before_used - after_used)
+        if root_tasks:
+            # All commands and marker names come from the fixed list above.
+            script = "\n".join(f'{cmd} 1>&2; printf "LUCID_CLEAN {key} %s\\n" "$?"'
+                               for key, cmd in root_tasks)
+            rc, out, err = run_cmd(["pkexec", "sh", "-c", script], timeout=120.0)
+            codes = dict(re.findall(r"^LUCID_CLEAN (\w+) (\d+)$", out, re.M))
+            for key, _ in root_tasks:
+                code = codes.get(key)
+                if code == "0":
+                    outcomes[key] = []
+                elif code is not None:
+                    outcomes[key] = [f"Perintah gagal (kode {code})."]
+                else:
+                    outcomes[key] = ["Autentikasi admin dibatalkan" if rc in (126, 127) else
+                                     (err.strip() or "Status pembersihan tidak tersedia")[-600:]]
+            if rc in (126, 127) and not codes:
+                for key in chosen:
+                    outcomes.setdefault(key, ["Belum dijalankan karena autentikasi dibatalkan"])
 
-        if errors and not done:
-            return {"ok": False, "error": "clean_failed", "detail": "; ".join(errors)}
-        return {"ok": True, "cleaned": done, "freedBytes": freed, "warnings": errors}
+        for key in chosen:
+            if key in outcomes:
+                continue
+            errors = []
+            if key == "config_backups":
+                for path in backups:
+                    try:
+                        if os.path.isdir(path) and not os.path.islink(path):
+                            shutil.rmtree(path)
+                        else:
+                            os.unlink(path)
+                    except OSError as exc:
+                        errors.append(str(exc))
+            else:
+                for path in local_dirs.get(key, []):
+                    errors.extend(self._clear_dir_contents(path))
+            outcomes[key] = errors
+
+        deltas = []
+        for probe, before in probe_dirs.values():
+            try:
+                deltas.append(shutil.disk_usage(probe).free - before)
+            except OSError:
+                continue
+        results = [{"id": key, "ok": not outcomes[key], "detail": "\n".join(outcomes[key][:6])}
+                   for key in chosen]
+        return {"ok": all(result["ok"] for result in results), "results": results,
+                "freedBytes": max(0, sum(deltas)) if deltas else None,
+                "measurementPartial": probe_failed or len(deltas) != len(probe_dirs)}
 
     def open_path(self, path: str) -> dict[str, Any]:
         norm = os.path.normpath(path or "")
@@ -1608,15 +1707,42 @@ class CareDaemon:
         if op == "snapper_delete":
             cfg = str(req.get("config", "root"))
             num = int(req.get("number", 0))
-            self._run_async(req_id, lambda: self._op_snapper_delete(cfg, num))
+            post = int(req["post"]) if "post" in req else None
+            self._run_async(req_id, lambda: self._op_snapper_delete(cfg, num, post))
+            return None
+
+        if op == "snapper_changes":
+            cfg = str(req.get("config", "root"))
+            pre, post = int(req.get("pre", 0)), int(req.get("post", 0))
+            self._run_async(req_id, lambda: self.btrfs.snapshot_changes(cfg, pre, post))
             return None
 
         if op == "limine_sync":
-            self._run_async(req_id, self._op_limine_sync)
+            cfg = str(req.get("config", "root"))
+            self._run_async(req_id, lambda: self._op_limine_sync(cfg))
             return None
 
         if op == "system_overview":
             self._run_async(req_id, self._op_system_overview)
+            return None
+
+        if op == "apps_overview":
+            self._run_async(req_id, self._op_apps_overview)
+            return None
+
+        if op == "apps_uninstall_preview":
+            item_id = str(req.get("package", ""))
+            source = str(req.get("source", ""))
+            scope = str(req.get("scope", ""))
+            self._run_async(req_id, lambda: care_apps.uninstall_preview(item_id, source, scope))
+            return None
+
+        if op == "apps_uninstall":
+            item_id = str(req.get("package", ""))
+            source = str(req.get("source", ""))
+            scope = str(req.get("scope", ""))
+            token = str(req.get("token", ""))
+            self._run_async(req_id, lambda: self._op_apps_uninstall(item_id, source, scope, token))
             return None
 
         if op == "check_updates":
@@ -1667,7 +1793,10 @@ class CareDaemon:
             ids = req.get("ids", [])
             if not isinstance(ids, list):
                 ids = []
-            self._run_async(req_id, lambda: self._op_clean_items([str(x) for x in ids]))
+            backups = req.get("expectedBackups")
+            if not isinstance(backups, list) or not all(isinstance(path, str) for path in backups):
+                backups = None
+            self._run_async(req_id, lambda: self._op_clean_items([str(x) for x in ids], backups))
             return None
 
         if op == "open_path":
@@ -1711,25 +1840,34 @@ class CareDaemon:
             emit(self.btrfs.collect_overview(cfg))
         return res
 
-    def _op_snapper_delete(self, cfg: str, num: int) -> dict[str, Any]:
-        res = self.btrfs.delete_snapshot(cfg, num)
-        if res.get("ok"):
+    def _op_snapper_delete(self, cfg: str, num: int, post: int | None = None) -> dict[str, Any]:
+        res = self.btrfs.delete_snapshot(cfg, num, post)
+        if res.get("ok") or res.get("deletedNumbers"):
             emit(self.btrfs.collect_overview(cfg))
         return res
 
-    def _op_limine_sync(self) -> dict[str, Any]:
+    def _op_limine_sync(self, cfg: str = "root") -> dict[str, Any]:
         res = self.btrfs.run_limine_sync()
         if res.get("ok"):
-            emit(self.btrfs.collect_overview("root"))
+            emit(self.btrfs.collect_overview(cfg))
         return res
 
     def _op_system_overview(self) -> dict[str, Any]:
         emit(self.system.collect_overview())
         return {"ok": True}
 
+    def _op_apps_overview(self) -> dict[str, Any]:
+        data = care_apps.overview()
+        emit(data)
+        return {"ok": True, "count": len(data["items"])}
+
+    def _op_apps_uninstall(self, item_id: str, source: str, scope: str, token: str) -> dict[str, Any]:
+        result = care_apps.uninstall(item_id, source, scope, token)
+        if result.get("ok") or result.get("changed"):
+            emit(care_apps.overview())
+        return result
+
     def _op_check_updates(self) -> dict[str, Any]:
-        # Emit checking=True state first so UI shows spinner immediately
-        emit(self.system.collect_overview())
         res = self.system.check_updates()
         emit(self.system.collect_overview())
         return res
@@ -1766,9 +1904,9 @@ class CareDaemon:
         emit(self.cleaner.collect_overview())
         return {"ok": True}
 
-    def _op_clean_items(self, ids: list[str]) -> dict[str, Any]:
-        res = self.cleaner.clean_items(ids)
-        if res.get("ok"):
+    def _op_clean_items(self, ids: list[str], backups: list[str] | None = None) -> dict[str, Any]:
+        res = self.cleaner.clean_items(ids, backups)
+        if res.get("ok") or res.get("results"):
             emit(self.cleaner.collect_overview())
         return res
 

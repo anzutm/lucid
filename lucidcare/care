@@ -2,7 +2,7 @@
 # care — opens LucidCare, CachyOS & Btrfs maintenance hub for Lucid.
 # Single-instance via Quickshell IPC; lingers 5 minutes after closing.
 #
-#   care [overview|btrfs|system|cleaner]   open window, optionally on a specific tab
+#   care [overview|btrfs|system|cleaner|apps]   open window, optionally on a specific tab
 #   care --dev [page]                      run in foreground with hot-reload & logs
 #   care --check [--notify]                run one-shot health check (optional notification)
 #   care --install                         install lucid.care.desktop launcher entry
@@ -44,7 +44,7 @@ Categories=System;Monitor;
 Keywords=cachyos;btrfs;snapper;gpu;nvidia;pacnew;cleaner;maintenance;health;lucid;
 StartupNotify=true
 StartupWMClass=lucid.care
-Actions=overview;btrfs;system;cleaner;
+Actions=overview;btrfs;system;cleaner;apps;
 
 [Desktop Action overview]
 Name=Overview & GPU
@@ -61,6 +61,10 @@ Exec="$here/care" system
 [Desktop Action cleaner]
 Name=Storage & Cleaner
 Exec="$here/care" cleaner
+
+[Desktop Action apps]
+Name=Installed Apps & History
+Exec="$here/care" apps
 DESKTOP
     update-desktop-database -q "$apps" 2>/dev/null || true
     echo "Installed $apps/lucid.care.desktop"
@@ -85,7 +89,7 @@ for arg in "$@"; do
         --notify) notify_flag="--notify" ;;
         --dev) dev_mode=1 ;;
         --help|-h) sed -n '2,11s/^# \{0,1\}//p' "${BASH_SOURCE[0]}"; exit 0 ;;
-        overview|btrfs|system|cleaner) page="$arg" ;;
+        overview|btrfs|system|cleaner|apps) page="$arg" ;;
         *) echo "care: unknown argument '$arg'" >&2; exit 2 ;;
     esac
 done
@@ -104,10 +108,22 @@ exec 9>"${XDG_RUNTIME_DIR:-/tmp}/lucid-care.lock"
 flock -w 10 9 || true
 
 if running; then
-    exec qs ipc -p "$entry" call -- care open "$page" 9>&- >/dev/null
+    if qs ipc -p "$entry" call -- care open "$page" >/dev/null 2>&1; then
+        # An instance can answer IPC while it is exiting after --quit.
+        sleep 0.2
+        running && exit 0
+    fi
 fi
 
-CARE_PAGE="$page" qs -p "$entry" -n -d 9>&- &>/dev/null
+if grep -q '^NoNewPrivs:[[:space:]]*1$' /proc/self/status && command -v systemd-run >/dev/null 2>&1; then
+    # A caller confined with NoNewPrivs cannot use pkexec or sudo. The user
+    # manager starts the app in the regular desktop session with its own flags.
+    systemd-run --user --collect --expand-environment=no \
+        --setenv="CARE_PAGE=$page" --setenv=QS_APP_ID=lucid.care \
+        qs -p "$entry" -n 9>&- &>/dev/null
+else
+    CARE_PAGE="$page" qs -p "$entry" -n -d 9>&- &>/dev/null
+fi
 
 for _ in $(seq 60); do
     running && exit 0

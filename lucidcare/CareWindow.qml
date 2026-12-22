@@ -20,7 +20,7 @@ FloatingWindow {
     property string startPage: "overview"
     property string page: validPage(win.startPage)
 
-    readonly property var pageOrder: ["overview", "btrfs", "system", "cleaner"]
+    readonly property var pageOrder: ["overview", "btrfs", "system", "cleaner", "apps"]
     readonly property int pageIndex: Math.max(0, pageOrder.indexOf(win.page))
     readonly property Item host: root
 
@@ -96,6 +96,9 @@ FloatingWindow {
             } else if (ctrl && e.key === Qt.Key_4) {
                 win.go("cleaner");
                 e.accepted = true;
+            } else if (ctrl && e.key === Qt.Key_5) {
+                win.go("apps");
+                e.accepted = true;
             } else if (ctrl && e.key === Qt.Key_Tab) {
                 const dir = (e.modifiers & Qt.ShiftModifier) !== 0 ? -1 : 1;
                 const nextIdx = (win.pageIndex + dir + win.pageOrder.length) % win.pageOrder.length;
@@ -103,7 +106,7 @@ FloatingWindow {
                 e.accepted = true;
             } else if ((ctrl && e.key === Qt.Key_R) || e.key === Qt.Key_F5) {
                 win.app.refreshRequested(win.page);
-                win.toast("Menyegarkan tab " + win.page + "...");
+                if (win.page !== "apps") win.toast("Menyegarkan tab " + win.page + "...");
                 e.accepted = true;
             }
         }
@@ -162,18 +165,19 @@ FloatingWindow {
                 }
             }
 
-            // Center: 4-tab navigation
+            // Center navigation
             Tabs {
                 id: navTabs
 
                 anchors.centerIn: parent
-                width: Math.min(Theme.dp(500), Math.max(Theme.dp(340), head.width - brand.width - actions.width - Theme.dp(72)))
+                width: Math.min(Theme.dp(590), Math.max(Theme.dp(340), head.width - brand.width - actions.width - Theme.dp(44)))
                 inline: true
                 options: [
-                    { key: "overview", label: "Overview", icon: "monitor_heart" },
+                    { key: "overview", label: "Ringkasan", icon: "monitor_heart" },
                     { key: "btrfs", label: "Btrfs", icon: "hard_drive" },
-                    { key: "system", label: "System", icon: "shield" },
-                    { key: "cleaner", label: "Cleaner", icon: "delete_sweep" }
+                    { key: "system", label: "Sistem", icon: "shield" },
+                    { key: "cleaner", label: "Pembersih", icon: "delete_sweep" },
+                    { key: "apps", label: "Apps", icon: "apps" }
                 ]
                 current: win.page
                 onPicked: (key) => win.go(key)
@@ -212,7 +216,7 @@ FloatingWindow {
                     tooltip: "Segarkan (F5)"
                     onClicked: {
                         win.app.refreshRequested(win.page);
-                        win.toast("Menyegarkan " + win.page + "...");
+                        if (win.page !== "apps") win.toast("Menyegarkan " + win.page + "...");
                     }
                 }
             }
@@ -277,6 +281,18 @@ FloatingWindow {
                 app: win.app
                 win: win
                 shown: win.page === "cleaner"
+
+                Behavior on x { PageSlide {} }
+            }
+
+            AppsPage {
+                x: win.slotX(4)
+                visible: win.pageIndex === 4 || win.fromIndex === 4
+                width: pane.width
+                height: pane.height
+                app: win.app
+                win: win
+                shown: win.page === "apps"
 
                 Behavior on x { PageSlide {} }
             }

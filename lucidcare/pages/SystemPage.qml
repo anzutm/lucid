@@ -2,6 +2,7 @@ import QtQuick
 import qs
 import qs.lucidui
 import "../components"
+import "../components/SchedulerNames.js" as SchedulerNames
 
 // Tab 3: Systemd Failed Units, Scheduler Info, Packages/Orphans, .pacnew Resolver, and Journal Errors.
 Item {
@@ -12,7 +13,10 @@ Item {
     property bool shown: false
 
     property bool _loadedOnce: false
-    property bool showUpdateList: false
+    property bool showUpdateList: true
+    property int updateLimit: 12
+    property string schedulerState: ""
+    property string schedulerDetail: ""
     property var _pendingDeletePacnew: null
 
     readonly property var sys: page.app.system
@@ -36,17 +40,34 @@ Item {
         });
     }
 
+    function switchScheduler(sched, mode) {
+        if (app.systemBusy)
+            return;
+        app.systemBusy = true;
+        schedulerState = "running";
+        schedulerDetail = "Mengganti scheduler…";
+        app.call("set_scheduler", { sched: sched, mode: mode }, res => {
+            app.systemBusy = false;
+            schedulerState = res && res.ok ? "success" : "failed";
+            const target = sched === "default" ? "EEVDF (bawaan)" :
+                           SchedulerNames.key(page.sched?.scxOps) === sched ? page.sched.scxOps : sched;
+            schedulerDetail = res && res.ok ? "Penggantian berhasil · " + SchedulerNames.label(target) :
+                "Penggantian gagal · " + (res && (res.detail || res.error) || "Status tidak tersedia");
+        });
+    }
+
     function triggerUpdateCheck() {
         if (page.app.checkingUpdates)
             return;
         page.app.checkingUpdates = true;
+        page.updateLimit = 12;
         page.app.call("check_updates", {}, (res) => {
             page.app.checkingUpdates = false;
             if (res && res.ok) {
                 const c = res.count || 0;
-                page.win.toast(c > 0 ? (c + " paket siap diupdate") : "Sistem sudah paling baru!");
+                page.win.toast(c > 0 ? (c + " paket siap diperbarui") : "Paket repositori sudah mutakhir");
             } else {
-                page.win.toast((res && (res.detail || res.error)) || "Gagal cek update");
+                page.win.toast((res && (res.detail || res.error)) || "Gagal memeriksa pembaruan");
             }
         });
     }
@@ -86,7 +107,7 @@ Item {
                 id: topGrid
 
                 width: parent.width
-                columns: width >= Theme.dp(820) ? 2 : 1
+                columns: width >= Theme.dp(820) && page.failedUnits.length > 0 ? 2 : 1
                 columnSpacing: Theme.dp(14)
                 rowSpacing: Theme.dp(14)
 
@@ -95,7 +116,7 @@ Item {
                 // Left Card: Packages, Updates & Orphans
                 Rectangle {
                     width: topGrid.colW
-                    height: Math.max(pkgCol.implicitHeight, sysdCol.implicitHeight) + Theme.dp(32)
+                    height: pkgCol.implicitHeight + Theme.dp(32)
                     radius: Theme.shapeLg
                     color: Theme.surfaceLow
                     border.width: 1
@@ -138,7 +159,7 @@ Item {
                                     anchors.verticalCenter: parent.verticalCenter
                                     role: "titleSmall"
                                     weight: 620
-                                    text: "Paket CachyOS & Update"
+                                    text: "Pembaruan paket"
                                 }
                             }
 
@@ -156,42 +177,35 @@ Item {
 
                                 Button {
                                     anchors.verticalCenter: parent.verticalCenter
-                                    variant: "tonal"
+                                    variant: "outlined"
                                     size: "xs"
                                     icon: "refresh"
                                     text: page.app.checkingUpdates ? "Mengecek..." : "Cek Update"
-                                    disabled: page.app.checkingUpdates
+                                    disabled: page.app.checkingUpdates || !(tools && tools.hasCheckupdates)
+                                    activeFocusOnTab: !disabled
                                     onClicked: page.triggerUpdateCheck()
+                                    Keys.onReturnPressed: clicked()
+                                    Keys.onSpacePressed: clicked()
                                 }
                             }
                         }
 
-                        Row {
-                            spacing: Theme.dp(10)
-
-                            LText {
-                                anchors.baseline: updSub.baseline
-                                role: "headlineSmall"
-                                weight: 650
-                                tabular: true
-                                text: updates && updates.checked ? String(updates.count) : "—"
-                            }
-
-                            LText {
-                                id: updSub
-
-                                role: "bodySmall"
-                                color: Theme.subtext
-                                text: {
-                                    if (page.app.checkingUpdates)
-                                        return "Menjalankan checkupdates...";
-                                    if (!updates || !updates.checked)
-                                        return "Klik Cek Update untuk memeriksa repo";
-                                    if (updates.error)
-                                        return updates.error;
-                                    return updates.count > 0 ? "paket repo menunggu update" : "semua paket sudah terbaru";
-                                }
-                            }
+                        LText {
+                            width: parent.width
+                            wrapMode: Text.WordWrap
+                            role: "bodyMedium"
+                            text: !sys ? "Data tidak tersedia" :
+                                  page.app.checkingUpdates ? "Sedang memeriksa pembaruan…" :
+                                  !updates || !updates.checked ? "Belum pernah dicek" :
+                                  updates.error ? "Pemeriksaan gagal · " + updates.error :
+                                  updates.count + " paket repositori siap diperbarui"
+                        }
+                        LText {
+                            visible: !!updates?.checkedAt
+                            role: "bodySmall"
+                            color: Theme.subtext
+                            text: updates?.checkedAt ? "Terakhir dicek: " +
+                                  Qt.formatDateTime(new Date(updates.checkedAt * 1000), "dd MMM yyyy HH:mm") : ""
                         }
 
                         // Action buttons for update + orphans
@@ -200,19 +214,20 @@ Item {
                             spacing: Theme.dp(8)
 
                             Button {
+                                visible: !!(updates && updates.checked && !updates.error && updates.count > 0)
                                 variant: "filled"
                                 size: "xs"
                                 icon: "download"
-                                text: "Update (pacman)"
+                                text: "Perbarui paket"
                                 onClicked: page.runOp("launch_update_terminal", { useAur: false }, "Membuka terminal untuk sudo pacman -Syu")
                             }
 
                             Button {
-                                visible: !!(tools && tools.hasParu)
+                                visible: !!(tools && tools.hasParu && updates && updates.checked && !updates.error)
                                 variant: "outlined"
                                 size: "xs"
                                 icon: "terminal"
-                                text: "Update + AUR (paru)"
+                                text: "Perbarui juga AUR"
                                 onClicked: page.runOp("launch_update_terminal", { useAur: true }, "Membuka terminal untuk paru -Syu")
                             }
 
@@ -227,12 +242,12 @@ Item {
 
                         // Optional expandable pending updates preview
                         Column {
-                            visible: page.showUpdateList && updates && updates.items && updates.items.length > 0
+                            visible: page.showUpdateList && (updates?.items?.length || 0) > 0
                             width: parent.width
                             spacing: Theme.dp(4)
 
                             Repeater {
-                                model: (updates && updates.items) ? updates.items.slice(0, 12) : []
+                                model: page.showUpdateList && updates?.items ? updates.items.slice(0, page.updateLimit) : []
 
                                 Rectangle {
                                     width: pkgCol.width
@@ -243,13 +258,17 @@ Item {
                                     LText {
                                         anchors.left: parent.left
                                         anchors.leftMargin: Theme.dp(10)
+                                        anchors.right: upgradeVersion.left
+                                        anchors.rightMargin: Theme.dp(8)
                                         anchors.verticalCenter: parent.verticalCenter
                                         role: "labelMedium"
                                         weight: 600
+                                        elide: Text.ElideRight
                                         text: modelData.name
                                     }
 
                                     LText {
+                                        id: upgradeVersion
                                         anchors.right: parent.right
                                         anchors.rightMargin: Theme.dp(10)
                                         anchors.verticalCenter: parent.verticalCenter
@@ -262,56 +281,24 @@ Item {
                             }
                         }
 
-                        Divider {
-                            width: parent.width
-                        }
-
-                        // Orphans strip
-                        Item {
-                            width: parent.width
-                            height: Theme.dp(30)
-
-                            Row {
-                                anchors.left: parent.left
-                                anchors.verticalCenter: parent.verticalCenter
-                                spacing: Theme.dp(8)
-
-                                Icon {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    name: page.orphans.length > 0 ? "warning" : "check_circle"
-                                    size: Theme.dp(17)
-                                    color: page.orphans.length > 0 ? Theme.warning : Theme.success
-                                }
-
-                                LText {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    role: "bodySmall"
-                                    text: page.orphans.length > 0
-                                          ? (page.orphans.length + " paket orphan: " + page.orphans.slice(0, 4).join(", "))
-                                          : "0 paket orphan (bersih)"
-                                }
-                            }
-
-                            Button {
-                                visible: page.orphans.length > 0
-                                anchors.right: parent.right
-                                anchors.verticalCenter: parent.verticalCenter
-                                variant: "tonal"
-                                size: "xs"
-                                danger: true
-                                icon: "delete"
-                                text: "Hapus Orphan"
-                                disabled: page.app.systemBusy
-                                onClicked: page.runOp("remove_orphans", {}, (r) => r.removed + " paket orphan dihapus")
-                            }
+                        Button {
+                            visible: page.showUpdateList && (updates?.items?.length || 0) > page.updateLimit
+                            text: "Tampilkan lebih banyak paket"
+                            size: "xs"
+                            variant: "outlined"
+                            activeFocusOnTab: visible
+                            onClicked: page.updateLimit += 20
+                            Keys.onReturnPressed: clicked()
+                            Keys.onSpacePressed: clicked()
                         }
                     }
                 }
 
-                // Right Card: Systemd Failed Units & Scheduler
+                // Failed units are only shown when there is something to resolve.
                 Rectangle {
+                    visible: page.failedUnits.length > 0
                     width: topGrid.colW
-                    height: Math.max(pkgCol.implicitHeight, sysdCol.implicitHeight) + Theme.dp(32)
+                    height: sysdCol.implicitHeight + Theme.dp(32)
                     radius: Theme.shapeLg
                     color: Theme.surfaceLow
                     border.width: 1
@@ -356,7 +343,7 @@ Item {
                                     anchors.verticalCenter: parent.verticalCenter
                                     role: "titleSmall"
                                     weight: 620
-                                    text: "Unit Systemd & Scheduler"
+                                    text: "Unit systemd gagal"
                                 }
                             }
 
@@ -451,75 +438,6 @@ Item {
                             }
                         }
 
-                        Divider {
-                            width: parent.width
-                        }
-
-                        // Scheduler pills
-                        Flow {
-                            width: parent.width
-                            spacing: Theme.dp(8)
-
-                            Rectangle {
-                                height: Theme.dp(28)
-                                width: scxRow.implicitWidth + Theme.dp(16)
-                                radius: Theme.pill(height)
-                                color: (sched && sched.scxState === "enabled")
-                                       ? Theme.alpha(Theme.success, 0.18)
-                                       : Theme.surfaceContainer
-
-                                Row {
-                                    id: scxRow
-
-                                    anchors.centerIn: parent
-                                    spacing: Theme.dp(6)
-
-                                    Icon {
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        name: "tune"
-                                        size: Theme.dp(15)
-                                        color: (sched && sched.scxState === "enabled") ? Theme.success : Theme.subtext
-                                    }
-
-                                    LText {
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        role: "labelMedium"
-                                        text: (sched && sched.scxState === "enabled")
-                                              ? ("sched_ext: " + (sched.scxOps || "aktif"))
-                                              : "sched_ext: nonaktif (EEVDF)"
-                                    }
-                                }
-                            }
-
-                            Rectangle {
-                                height: Theme.dp(28)
-                                width: anRow.implicitWidth + Theme.dp(16)
-                                radius: Theme.pill(height)
-                                color: (sched && sched.ananicyActive)
-                                       ? Theme.alpha(Theme.success, 0.18)
-                                       : Theme.surfaceContainer
-
-                                Row {
-                                    id: anRow
-
-                                    anchors.centerIn: parent
-                                    spacing: Theme.dp(6)
-
-                                    Icon {
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        name: (sched && sched.ananicyActive) ? "check_circle" : "info"
-                                        size: Theme.dp(15)
-                                        color: (sched && sched.ananicyActive) ? Theme.success : Theme.subtext
-                                    }
-
-                                    LText {
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        role: "labelMedium"
-                                        text: (sched && sched.ananicyActive) ? "ananicy-cpp: aktif" : "ananicy-cpp: nonaktif"
-                                    }
-                                }
-                            }
-                        }
                     }
                 }
             }
@@ -529,19 +447,64 @@ Item {
                 width: parent.width
                 scheduler: sched
                 busy: page.app.systemBusy
-                onSwitchRequested: (sc, md) => {
-                    page.runOp(
-                        "set_scheduler",
-                        { sched: sc, mode: md },
-                        (r) => r.sched === "default"
-                               ? "Scheduler dikembalikan ke EEVDF (Default)"
-                               : ("Scheduler aktif: scx_" + r.sched + " (" + r.mode + ")")
-                    );
+                changeState: page.schedulerState
+                changeDetail: page.schedulerDetail
+                onSwitchRequested: (sc, md) => page.switchScheduler(sc, md)
+            }
+
+            Rectangle {
+                visible: !!sys && !page.failedUnits.length && !page.pacnewList.length && !page.orphans.length
+                width: parent.width
+                height: Theme.dp(60)
+                color: Theme.surfaceLow
+                radius: Theme.shapeLg
+                border.color: Theme.outline
+                Row {
+                    anchors.left: parent.left
+                    anchors.leftMargin: Theme.dp(16)
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: Theme.dp(10)
+                    Icon { name: "check_circle"; size: Theme.dp(20); color: Theme.success }
+                    LText { role: "titleSmall"; text: "Semua beres" }
+                    LText { role: "bodySmall"; color: Theme.subtext; text: "Unit, berkas konfigurasi, dan paket tanpa pemakai" }
+                }
+            }
+
+            Rectangle {
+                visible: page.orphans.length > 0
+                width: parent.width
+                height: orphanCol.implicitHeight + Theme.dp(32)
+                color: Theme.surfaceLow
+                radius: Theme.shapeLg
+                border.color: Theme.outline
+                Column {
+                    id: orphanCol
+                    x: Theme.dp(16)
+                    y: Theme.dp(16)
+                    width: parent.width - Theme.dp(32)
+                    spacing: Theme.dp(8)
+                    LText { role: "titleSmall"; text: page.orphans.length + " paket tanpa pemakai" }
+                    LText {
+                        width: parent.width
+                        wrapMode: Text.Wrap
+                        role: "bodyMedium"
+                        text: page.orphans.join(", ")
+                    }
+                    Button {
+                        text: "Hapus paket tanpa pemakai"
+                        variant: "outlined"
+                        size: "xs"
+                        danger: true
+                        icon: "delete"
+                        disabled: page.app.systemBusy
+                        onClicked: page.runOp("remove_orphans", {}, r => r.removed + " paket dihapus")
+                    }
                 }
             }
 
             // ---- 3. .pacnew / .pacsave Resolver Card
             Rectangle {
+                visible: page.pacnewList.length > 0
                 width: parent.width
                 height: pacCol.implicitHeight + Theme.dp(36)
                 radius: Theme.shapeLg

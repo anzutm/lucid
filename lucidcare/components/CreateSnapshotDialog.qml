@@ -3,7 +3,7 @@ import qs
 import qs.lucidui
 
 // Modal dialog to create a new manual Snapper snapshot.
-Item {
+FocusScope {
     id: dlg
 
     property bool open: false
@@ -17,6 +17,7 @@ Item {
     visible: open
     anchors.fill: parent
     z: 300
+    Keys.onEscapePressed: hide()
 
     function show() {
         descField.text = "";
@@ -137,6 +138,9 @@ Item {
                         kind: "filter"
                         selected: dlg.cleanupAlgo === "number"
                         text: "number (rekomendasi)"
+                        activeFocusOnTab: true
+                        Keys.onReturnPressed: clicked()
+                        Keys.onSpacePressed: clicked()
                         onClicked: dlg.cleanupAlgo = "number"
                     }
 
@@ -144,6 +148,9 @@ Item {
                         kind: "filter"
                         selected: dlg.cleanupAlgo === "timeline"
                         text: "timeline"
+                        activeFocusOnTab: true
+                        Keys.onReturnPressed: clicked()
+                        Keys.onSpacePressed: clicked()
                         onClicked: dlg.cleanupAlgo = "timeline"
                     }
 
@@ -151,6 +158,9 @@ Item {
                         kind: "filter"
                         selected: dlg.cleanupAlgo === ""
                         text: "permanen"
+                        activeFocusOnTab: true
+                        Keys.onReturnPressed: clicked()
+                        Keys.onSpacePressed: clicked()
                         onClicked: dlg.cleanupAlgo = ""
                     }
                 }
@@ -164,6 +174,9 @@ Item {
                     variant: "text"
                     size: "s"
                     text: "Batal"
+                    activeFocusOnTab: true
+                    Keys.onReturnPressed: clicked()
+                    Keys.onSpacePressed: clicked()
                     onClicked: dlg.hide()
                 }
 
@@ -173,6 +186,9 @@ Item {
                     icon: "add"
                     text: "Buat Snapshot"
                     disabled: descField.text.trim().length === 0 || dlg.busy
+                    activeFocusOnTab: !disabled
+                    Keys.onReturnPressed: clicked()
+                    Keys.onSpacePressed: clicked()
                     onClicked: dlg.submit()
                 }
             }

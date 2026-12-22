@@ -8,6 +8,7 @@ Rectangle {
 
     property var journal: null
     property bool hideAcpiNoise: true
+    property int groupLimit: 20
 
     readonly property var allGroups: (journal && journal.groups) ? journal.groups : []
     readonly property int acpiGroupCount: {
@@ -39,71 +40,53 @@ Rectangle {
         anchors.margins: Theme.dp(18)
         spacing: Theme.dp(12)
 
-        Item {
-            width: parent.width
-            height: Theme.dp(34)
-
-            Row {
-                anchors.left: parent.left
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: Theme.dp(10)
-
-                Rectangle {
-                    width: Theme.dp(32)
-                    height: Theme.dp(32)
-                    radius: Theme.rad(10)
-                    color: card.visibleGroups.length > 0
-                           ? Theme.alpha(Theme.error, 0.18)
-                           : Theme.alpha(Theme.success, 0.18)
-
-                    Icon {
-                        anchors.centerIn: parent
-                        name: card.visibleGroups.length > 0 ? "warning" : "check_circle"
-                        size: Theme.dp(18)
-                        fill: 1
-                        color: card.visibleGroups.length > 0 ? Theme.error : Theme.success
-                    }
-                }
-
-                Column {
-                    anchors.verticalCenter: parent.verticalCenter
-                    spacing: Theme.dp(1)
-
-                    LText {
-                        role: "titleMedium"
-                        weight: 620
-                        text: "Ringkasan Error Log Boot (journalctl -b -p err)"
-                    }
-
-                    LText {
-                        role: "labelSmall"
-                        color: Theme.subtext
-                        tabular: true
-                        text: journal
-                              ? (journal.total + " entri diringkas menjadi " + journal.uniqueCount + " pola unik")
-                              : "Memuat journal..."
-                    }
+        Row {
+            spacing: Theme.dp(10)
+            Icon {
+                name: card.visibleGroups.length ? "warning" : "receipt_long"
+                size: Theme.dp(22)
+                color: card.visibleGroups.length ? Theme.error : Theme.subtext
+            }
+            Column {
+                spacing: Theme.dp(3)
+                LText { role: "titleMedium"; text: "Kesalahan saat boot" }
+                LText {
+                    role: "bodySmall"
+                    color: Theme.subtext
+                    text: !journal || journal.available === false ? "Log tidak tersedia" :
+                          (journal.limitReached ? "1200+" : journal.total) + " entri · " + journal.uniqueCount + " pola unik"
                 }
             }
+        }
 
-            Chip {
-                visible: card.acpiGroupCount > 0
-                anchors.right: parent.right
+        Row {
+            visible: card.acpiGroupCount > 0
+            spacing: Theme.dp(10)
+            Switch {
+                checked: card.hideAcpiNoise
+                activeFocusOnTab: true
+                Accessible.role: Accessible.CheckBox
+                Accessible.name: "Sembunyikan pola ACPI"
+                Accessible.checked: checked
+                onToggled: value => {
+                    card.hideAcpiNoise = value;
+                    card.groupLimit = 20;
+                }
+                Keys.onReturnPressed: toggled(!checked)
+                Keys.onSpacePressed: toggled(!checked)
+            }
+            LText {
                 anchors.verticalCenter: parent.verticalCenter
-                kind: "filter"
-                selected: card.hideAcpiNoise
-                text: "Sembunyikan noise ACPI (" + card.acpiGroupCount + ")"
-                onClicked: card.hideAcpiNoise = !card.hideAcpiNoise
+                role: "bodyMedium"
+                text: card.acpiGroupCount + (card.hideAcpiNoise ? " pola ACPI disembunyikan" : " pola ACPI ditampilkan")
             }
         }
 
         LText {
-            visible: card.visibleGroups.length === 0
+            visible: !!journal && journal.available !== false && card.visibleGroups.length === 0
             role: "bodyMedium"
             color: Theme.subtext
-            text: card.allGroups.length === 0
-                  ? "Tidak ada pesan error di journal boot saat ini."
-                  : "Tidak ada error non-ACPI yang tercatat (hanya noise ACPI BIOS yang disembunyikan)."
+            text: card.allGroups.length ? "Tidak ada pola lain dalam hasil ini." : "Tidak ada kesalahan boot yang tercatat."
         }
 
         Column {
@@ -112,7 +95,7 @@ Rectangle {
             spacing: Theme.dp(6)
 
             Repeater {
-                model: card.visibleGroups
+                model: card.visibleGroups.slice(0, card.groupLimit)
 
                 Rectangle {
                     width: col.width
@@ -191,6 +174,16 @@ Rectangle {
                     }
                 }
             }
+        }
+        Button {
+            visible: card.groupLimit < card.visibleGroups.length
+            text: "Tampilkan lebih banyak (" + card.groupLimit + "/" + card.visibleGroups.length + ")"
+            variant: "outlined"
+            size: "xs"
+            activeFocusOnTab: visible
+            onClicked: card.groupLimit += 20
+            Keys.onReturnPressed: clicked()
+            Keys.onSpacePressed: clicked()
         }
     }
 }

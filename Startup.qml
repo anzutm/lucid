@@ -44,6 +44,9 @@ Singleton {
     property string xdgTarget: ""
     property bool xdgProbed: false
     property bool xdgBusy: false
+    signal xdgSetFinished(bool ok, string detail)
+    signal configSaved()
+    signal configSaveFailed()
 
     function parseList(raw) {
         let list = [];
@@ -413,15 +416,20 @@ Singleton {
 
     // everything the page shows from outside, read again each time it opens
     function refresh() {
-        if (!listProc.running)
+        if (!listProc.running) {
+            root.xdgProbed = false;
             listProc.running = true;
+        }
 
         sessionFile.reload();
         root.refreshConfig();
     }
 
     function setXdg(id, on) {
+        if (root.xdgBusy)
+            return;
         root.xdgBusy = true;
+        setProc.reply = null;
         setProc.command = ["python3", root.helper, "set", id, on ? "on" : "off"];
         setProc.running = true;
     }
@@ -517,7 +525,14 @@ Singleton {
             dataFile.ready = true;
             writeDebounce.restart();
         }
-        onSaved: Quickshell.execDetached(["hyprctl", "eval", "if LucidStartup then LucidStartup.apply() end"])
+        onSaveFailed: {
+            dataFile.current = "";
+            root.configSaveFailed();
+        }
+        onSaved: {
+            root.configSaved();
+            Quickshell.execDetached(["hyprctl", "eval", "if LucidStartup then LucidStartup.apply() end"]);
+        }
     }
 
     FileView {
@@ -646,9 +661,27 @@ Singleton {
 
     Process {
         id: setProc
+        property var reply: null
+
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try { setProc.reply = JSON.parse(this.text.trim() || "{}"); }
+                catch (e) { setProc.reply = null; }
+            }
+        }
 
         onExited: {
+            setResultTimer.start();
+        }
+    }
+
+    Timer {
+        id: setResultTimer
+        interval: 150
+        onTriggered: {
             root.xdgBusy = false;
+            root.xdgSetFinished(!!(setProc.reply && setProc.reply.ok),
+                                setProc.reply && setProc.reply.error ? setProc.reply.error : "Perubahan startup gagal disimpan.");
             root.refresh();
         }
     }

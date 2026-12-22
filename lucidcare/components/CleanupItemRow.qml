@@ -1,271 +1,151 @@
 import QtQuick
+import QtQuick.Controls as Controls
 import qs
 import qs.lucidui
+import "CleanerFormat.js" as Format
 
-// Selectable cleanup category row with preview details and reclaimable size badge.
 Rectangle {
     id: row
-
-    property var item: ({})
+    required property var item
     property bool checked: false
     property bool busy: false
     property bool expanded: false
-
     signal toggled(string itemId)
 
-    readonly property real reclaimBytes: (item && item.reclaimableBytes) ? item.reclaimableBytes : 0
-    readonly property real totalBytes: (item && item.bytes) ? item.bytes : 0
-    readonly property var detailList: (item && item.details) ? item.details : []
-    readonly property bool hasActionable: reclaimBytes > 0 || totalBytes > 0
+    readonly property bool selectable: !busy && Format.actionable(item)
+    readonly property var details: item.details || []
 
-    function fmtSize(b) {
-        if (!b || b <= 0)
-            return "0 B";
-        const gib = b / (1024 * 1024 * 1024);
-        if (gib >= 1.0)
-            return gib.toFixed(2) + " GiB";
-        const mib = b / (1024 * 1024);
-        if (mib >= 1.0)
-            return mib.toFixed(1) + " MiB";
-        const kib = b / 1024;
-        if (kib >= 1.0)
-            return kib.toFixed(0) + " KiB";
-        return b + " B";
+    function toggle() {
+        if (selectable)
+            toggled(item.id);
     }
 
-    implicitHeight: innerCol.implicitHeight + Theme.dp(24)
+    implicitHeight: content.implicitHeight + Theme.dp(24)
     radius: Theme.shapeMd
     color: row.checked ? Theme.alpha(Theme.primaryContainer, 0.55) : Theme.surfaceContainer
     border.width: 1
-    border.color: row.checked ? Theme.primary : "transparent"
+    border.color: row.checked || selection.activeFocus ? Theme.primary : "transparent"
 
     Column {
-        id: innerCol
-
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.top: parent.top
-        anchors.margins: Theme.dp(12)
+        id: content
+        x: Theme.dp(12)
+        y: Theme.dp(12)
+        width: parent.width - Theme.dp(24)
         spacing: Theme.dp(8)
 
         Item {
+            id: selection
             width: parent.width
-            height: Math.max(Theme.dp(40), infoCol.implicitHeight)
+            height: summary.implicitHeight
+            activeFocusOnTab: row.selectable
+            Accessible.role: Accessible.CheckBox
+            Accessible.name: row.item.title
+            Accessible.checked: row.checked
+            Accessible.onPressAction: row.toggle()
+            Accessible.onToggleAction: row.toggle()
+            Keys.onSpacePressed: row.toggle()
+            Keys.onReturnPressed: row.toggle()
+
+            Rectangle {
+                id: checkbox
+                anchors.left: parent.left
+                anchors.top: parent.top
+                width: Theme.dp(22)
+                height: width
+                radius: Theme.rad(5)
+                color: row.checked ? Theme.primary : "transparent"
+                border.width: row.checked ? 0 : 1
+                border.color: Theme.outlineStrong
+                opacity: row.selectable ? 1 : 0.45
+                Icon {
+                    anchors.centerIn: parent
+                    visible: row.checked
+                    name: "check"
+                    size: Theme.dp(16)
+                    color: Theme.fgPrimary
+                }
+            }
+
+            Column {
+                id: summary
+                anchors.left: checkbox.right
+                anchors.leftMargin: Theme.dp(12)
+                anchors.right: parent.right
+                spacing: Theme.dp(4)
+
+                Flow {
+                    width: parent.width
+                    spacing: Theme.dp(8)
+                    LText {
+                        role: "titleSmall"
+                        text: row.item.title
+                    }
+                    LText {
+                        role: "titleSmall"
+                        weight: 700
+                        color: Theme.primary
+                        text: Format.size(row.item.reclaimableBytes)
+                    }
+                }
+
+                LText {
+                    width: parent.width
+                    wrapMode: Text.WordWrap
+                    role: "bodySmall"
+                    color: Theme.subtext
+                    text: "Total terpakai: " + Format.size(row.item.bytes) +
+                          (typeof row.item.count === "number" ? " · " + row.item.count + " target" : "")
+                }
+                LText {
+                    width: parent.width
+                    wrapMode: Text.WordWrap
+                    role: "bodySmall"
+                    color: Theme.subtext
+                    text: row.item.subtitle || ""
+                }
+                Chip {
+                    visible: !!row.item.needsRoot
+                    kind: "assist"
+                    icon: "lock"
+                    text: "Perlu kata sandi admin"
+                }
+            }
 
             MouseArea {
                 anchors.fill: parent
-                cursorShape: row.hasActionable && !row.busy ? Qt.PointingHandCursor : Qt.ArrowCursor
+                enabled: row.selectable
+                cursorShape: Qt.PointingHandCursor
                 onClicked: {
-                    if (row.hasActionable && !row.busy && row.item && row.item.id)
-                        row.toggled(row.item.id);
-                }
-            }
-
-            // Left: checkbox + icon
-            Row {
-                id: leftGroup
-
-                anchors.left: parent.left
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: Theme.dp(10)
-
-                Rectangle {
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: Theme.dp(22)
-                    height: Theme.dp(22)
-                    radius: Theme.rad(6)
-                    color: row.checked ? Theme.primary : "transparent"
-                    border.width: row.checked ? 0 : 2
-                    border.color: row.hasActionable ? Theme.outlineStrong : Theme.outline
-                    opacity: row.hasActionable ? 1.0 : 0.45
-
-                    Icon {
-                        visible: row.checked
-                        anchors.centerIn: parent
-                        name: "check"
-                        size: Theme.dp(15)
-                        color: Theme.fgPrimary
-                    }
-                }
-
-                Rectangle {
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: Theme.dp(34)
-                    height: Theme.dp(34)
-                    radius: Theme.rad(10)
-                    color: (row.item && row.item.risk === "review")
-                           ? Theme.alpha(Theme.warning, 0.2)
-                           : Theme.secondaryContainer
-
-                    Icon {
-                        anchors.centerIn: parent
-                        name: (row.item && row.item.icon) ? row.item.icon : "delete_sweep"
-                        size: Theme.dp(18)
-                        fill: 1
-                        color: (row.item && row.item.risk === "review")
-                               ? Theme.warning
-                               : Theme.fgSecondaryContainer
-                    }
-                }
-            }
-
-            // Center: title + tags + subtitle
-            Column {
-                id: infoCol
-
-                anchors.left: leftGroup.right
-                anchors.leftMargin: Theme.dp(12)
-                anchors.right: sizeCol.left
-                anchors.rightMargin: Theme.dp(12)
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: Theme.dp(3)
-
-                Row {
-                    width: parent.width
-                    spacing: Theme.dp(6)
-
-                    LText {
-                        anchors.verticalCenter: parent.verticalCenter
-                        role: "bodyMedium"
-                        weight: 620
-                        text: (row.item && row.item.title) ? row.item.title : ""
-                    }
-
-                    Rectangle {
-                        visible: !!(row.item && row.item.needsRoot)
-                        anchors.verticalCenter: parent.verticalCenter
-                        height: Theme.dp(18)
-                        width: rootLbl.implicitWidth + Theme.dp(10)
-                        radius: Theme.pill(height)
-                        color: Theme.surfaceHighest
-
-                        LText {
-                            id: rootLbl
-
-                            anchors.centerIn: parent
-                            role: "labelSmall"
-                            color: Theme.subtext
-                            text: "pkexec"
-                        }
-                    }
-
-                    Rectangle {
-                        visible: !!(row.item && row.item.risk === "review")
-                        anchors.verticalCenter: parent.verticalCenter
-                        height: Theme.dp(18)
-                        width: revLbl.implicitWidth + Theme.dp(10)
-                        radius: Theme.pill(height)
-                        color: Theme.alpha(Theme.warning, 0.2)
-
-                        LText {
-                            id: revLbl
-
-                            anchors.centerIn: parent
-                            role: "labelSmall"
-                            weight: 600
-                            color: Theme.warning
-                            text: "review"
-                        }
-                    }
-                }
-
-                LText {
-                    width: parent.width
-                    role: "bodySmall"
-                    color: Theme.subtext
-                    wrapMode: Text.WordWrap
-                    text: (row.item && row.item.subtitle) ? row.item.subtitle : ""
-                }
-            }
-
-            // Right: reclaimable size + preview toggle
-            Column {
-                id: sizeCol
-
-                anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: Theme.dp(2)
-
-                LText {
-                    anchors.right: parent.right
-                    role: "titleSmall"
-                    weight: 700
-                    tabular: true
-                    color: row.reclaimBytes > 0 ? Theme.primary : Theme.subtext
-                    text: row.reclaimBytes > 0 ? row.fmtSize(row.reclaimBytes) : row.fmtSize(row.totalBytes)
-                }
-
-                LText {
-                    anchors.right: parent.right
-                    role: "labelSmall"
-                    tabular: true
-                    color: Theme.subtext
-                    text: row.reclaimBytes > 0
-                          ? (row.item && row.item.count > 0 ? (row.item.count + " item") : "estimasi hemat")
-                          : (row.totalBytes > 0 ? "total terpakai" : "bersih")
+                    selection.forceActiveFocus();
+                    row.toggle();
                 }
             }
         }
 
-        // Expandable preview list of files/folders
-        Item {
-            visible: row.detailList.length > 0
+        Button {
+            visible: row.details.length > 0
+            text: row.expanded ? "Lipat rincian" : "Lihat rincian"
+            icon: row.expanded ? "expand_less" : "expand_more"
+            variant: "outlined"
+            size: "xs"
+            activeFocusOnTab: visible
+            onClicked: row.expanded = !row.expanded
+            Keys.onReturnPressed: clicked()
+            Keys.onSpacePressed: clicked()
+        }
+
+        Controls.TextArea {
+            visible: row.expanded
             width: parent.width
-            height: row.expanded ? (previewFlow.implicitHeight + Theme.dp(24)) : Theme.dp(22)
-
-            LText {
-                id: toggleLbl
-
-                anchors.left: parent.left
-                anchors.leftMargin: Theme.dp(76)
-                anchors.top: parent.top
-                role: "labelSmall"
-                weight: 600
-                color: Theme.primary
-                text: row.expanded
-                      ? "Sembunyikan rincian (" + row.detailList.length + ")"
-                      : "Lihat rincian target (" + row.detailList.length + ")"
-
-                MouseArea {
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: row.expanded = !row.expanded
-                }
-            }
-
-            Flow {
-                id: previewFlow
-
-                visible: row.expanded
-                anchors.left: parent.left
-                anchors.leftMargin: Theme.dp(76)
-                anchors.right: parent.right
-                anchors.top: toggleLbl.bottom
-                anchors.topMargin: Theme.dp(6)
-                spacing: Theme.dp(6)
-
-                Repeater {
-                    model: row.detailList
-
-                    Rectangle {
-                        height: Theme.dp(22)
-                        width: Math.min(previewFlow.width, detTxt.implicitWidth + Theme.dp(12))
-                        radius: Theme.rad(6)
-                        color: Theme.surfaceHighest
-
-                        LText {
-                            id: detTxt
-
-                            anchors.centerIn: parent
-                            width: Math.min(implicitWidth, parent.width - Theme.dp(10))
-                            role: "labelSmall"
-                            elide: Text.ElideMiddle
-                            color: Theme.subtext
-                            text: modelData
-                        }
-                    }
-                }
-            }
+            readOnly: true
+            selectByMouse: true
+            wrapMode: TextEdit.Wrap
+            textFormat: TextEdit.PlainText
+            text: row.expanded ? row.details.join("\n") : ""
+            color: Theme.text
+            font: detailFont.font
+            background: Rectangle { radius: Theme.shapeSm; color: Theme.surfaceHighest }
         }
+        LText { id: detailFont; visible: false; role: "bodySmall" }
     }
 }
