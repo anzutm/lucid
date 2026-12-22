@@ -8,6 +8,8 @@
 #   lumen --background            start with no window and stay running
 #   lumen --install               write the desktop entry for this copy
 #   lumen --default               that, and make lumen what opens folders
+#   lumen --default-archives      extract common archives with lumen on open
+#   lumen --extract <archive>...  extract, then show the result in lumen
 #   lumen --portal                make lumen every app's open and save dialog
 #   lumen --portal-off            give the dialogs back to gtk's or gnome's
 #   lumen --quit                  stop the running lumen
@@ -17,6 +19,10 @@ set -u
 
 here=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")
 entry=$(dirname "$here")/lumen.qml
+linked_entry="${XDG_CONFIG_HOME:-$HOME/.config}/quickshell/lumen.qml"
+if [[ -e $linked_entry ]]; then
+    entry=$linked_entry
+fi
 data=${XDG_DATA_HOME:-$HOME/.local/share}
 apps=$data/applications
 portal_conf=${XDG_CONFIG_HOME:-$HOME/.config}/xdg-desktop-portal/hyprland-portals.conf
@@ -67,6 +73,35 @@ Name=New Window
 Exec="$here/lumen"
 EOF
     update-desktop-database -q "$apps" 2>/dev/null || true
+}
+
+archive_default() {
+    mkdir -p "$apps" || return
+    local mime='application/zip;application/x-7z-compressed;application/vnd.rar;application/x-rar;application/x-tar;application/gzip;application/x-compressed-tar;application/x-bzip-compressed-tar;application/x-xz-compressed-tar;application/x-zstd-compressed-tar;'
+    cat > "$apps/lucid.lumen-extract.desktop" <<EOF || return
+[Desktop Entry]
+Type=Application
+Name=Lumen Archive Extractor
+Comment=Extract archives and show the result in Lumen
+Exec="$here/lumen" --extract %F
+Icon=$here/lumen.svg
+Terminal=false
+NoDisplay=true
+Categories=Utility;Archiving;
+MimeType=$mime
+EOF
+    update-desktop-database -q "$apps" 2>/dev/null || true
+    local type failed=0
+    local -a types
+    IFS=';' read -ra types <<< "$mime"
+    for type in "${types[@]}"; do
+        [[ -n $type ]] || continue
+        if ! xdg-mime default lucid.lumen-extract.desktop "$type"; then
+            echo "lumen: could not set the archive handler for $type" >&2
+            failed=1
+        fi
+    done
+    return "$failed"
 }
 
 # ini_pick file section key value: that one key, in that section; the rest of
@@ -137,6 +172,7 @@ portal_off() {
 }
 
 background=0
+extract=0
 paths=()
 for arg in "$@"; do
     case $arg in
@@ -147,6 +183,8 @@ for arg in "$@"; do
             xdg-mime default lucid.lumen.desktop inode/directory
             exit 0
             ;;
+        --default-archives) archive_default; exit $? ;;
+        --extract) extract=1 ;;
         --portal) portal_on; exit 0 ;;
         --portal-off) portal_off; exit 0 ;;
         --quit) exec qs kill -p "$entry" ;;
@@ -172,6 +210,11 @@ for arg in "$@"; do
             ;;
     esac
 done
+
+if (( extract )); then
+    (( ${#paths[@]} > 0 )) || { echo 'lumen: choose an archive to extract' >&2; exit 2; }
+    exec python3 "$here/archive-open.py" "${paths[@]}"
+fi
 
 list=""
 if (( ${#paths[@]} > 0 )); then

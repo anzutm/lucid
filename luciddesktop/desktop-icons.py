@@ -52,6 +52,8 @@ import signal
 import stat
 import subprocess
 import sys
+import tarfile
+import tempfile
 
 import gi
 
@@ -891,27 +893,36 @@ def archive_stem(base):
 def extract(path, into=False):
     folder, base = os.path.split(path)
     stem = archive_stem(base)
-    work = os.path.join(folder, "." + stem + ".extracting")
-    shutil.rmtree(work, ignore_errors=True)
-    os.makedirs(work)
+    # A private temporary directory avoids touching an unrelated extraction.
+    work = None
     try:
-        if shutil.which("bsdtar"):
+        work = tempfile.mkdtemp(prefix=".lumen-extract-", dir=folder or ".")
+        low = base.lower()
+        raw = next((ext for ext in (".gz", ".xz", ".bz2", ".zst") if low.endswith(ext)), None)
+        if raw and not low.endswith((".tar.gz", ".tar.xz", ".tar.bz2", ".tar.zst")):
+            decompressor = {".gz": "gzip", ".xz": "xz", ".bz2": "bzip2", ".zst": "zstd"}[raw]
+            with open(os.path.join(work, stem), "wb") as output:
+                subprocess.run([decompressor, "-d", "-c", "--", path], stdout=output, stderr=subprocess.PIPE, check=True)
+        elif shutil.which("bsdtar"):
             subprocess.run(["bsdtar", "-xf", path, "-C", work], check=True, capture_output=True)
+        elif tarfile.is_tarfile(path):
+            with tarfile.open(path) as archive:
+                archive.extractall(work, filter="data")
         else:
             shutil.unpack_archive(path, work)
-    except (subprocess.CalledProcessError, shutil.ReadError, ValueError) as e:
-        shutil.rmtree(work, ignore_errors=True)
+        inside = os.listdir(work)
+        # one thing inside comes out as itself, unless a folder was requested
+        if len(inside) == 1 and not into:
+            name = unique(folder, inside[0])
+            os.rename(os.path.join(work, inside[0]), os.path.join(folder, name))
+        else:
+            name = unique(folder, stem)
+            os.rename(work, os.path.join(folder, name))
+    except (subprocess.CalledProcessError, shutil.ReadError, tarfile.TarError, ValueError, OSError) as e:
         sys.exit("extract failed: %s" % e)
-    inside = os.listdir(work)
-    # one thing inside comes out as itself, not wrapped in a folder of its own name,
-    # unless it was asked into a new folder
-    if len(inside) == 1 and not into:
-        name = unique(folder, inside[0])
-        os.rename(os.path.join(work, inside[0]), os.path.join(folder, name))
-        os.rmdir(work)
-    else:
-        name = unique(folder, stem)
-        os.rename(work, os.path.join(folder, name))
+    finally:
+        if work is not None:
+            shutil.rmtree(work, ignore_errors=True)
     print(name)
 
 
