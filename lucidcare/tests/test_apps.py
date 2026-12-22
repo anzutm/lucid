@@ -30,11 +30,12 @@ class AppsTests(unittest.TestCase):
             entry = {"name": "RustCord", "icon": "rustcord", "exec": str(binary),
                      "description": "Discord client"}
             with patch.object(Path, "home", return_value=home), patch.object(
-                apps, "command", return_value=""
+                apps, "command", return_value="1797951640"
             ), patch.object(apps.platform, "machine", return_value="x86_64"):
                 found = apps.manual_apps({str(launcher): entry}, [])
                 self.assertEqual(len(found), 1)
                 self.assertEqual(found[0]["source"], "Manual")
+                self.assertEqual(found[0]["installedAt"], 1797951640)
                 self.assertEqual(found[0]["icon"], str(icon))
                 self.assertTrue(found[0]["removable"])
                 self.assertIn("AArch64", found[0]["warning"])
@@ -134,6 +135,26 @@ class AppsTests(unittest.TestCase):
             result = apps.uninstall_preview("vim", "Repo", "system")
         self.assertFalse(result["ok"])
         self.assertIn("cachyos-zsh-config", result["detail"])
+
+    def test_recent_install_keeps_manual_dates_and_flatpak_scopes(self):
+        items = [
+            {"id": "local", "source": "Manual", "scope": "user", "installedAt": 42},
+            {"id": "org.test.App", "source": "Flatpak", "scope": "user"},
+            {"id": "org.test.App", "source": "Flatpak", "scope": "system"},
+        ]
+        events = [
+            {"source": "Flatpak", "scope": "system", "name": "org.test.App",
+             "action": "removed", "time": "2026-12-23T02:00:00+00:00"},
+            {"source": "Flatpak", "scope": "user", "name": "org.test.App",
+             "action": "upgraded", "time": "2026-12-23T01:00:00+00:00"},
+            {"source": "Flatpak", "scope": "user", "name": "org.test.App",
+             "action": "installed", "time": "1970-01-01T00:01:00+00:00"},
+            {"source": "Flatpak", "scope": "system", "name": "org.test.App",
+             "action": "installed", "time": "1970-01-01T00:00:30+00:00"},
+        ]
+        with patch.object(apps, "installed", return_value=items), patch.object(apps, "history", return_value=events):
+            result = apps.overview()["items"]
+        self.assertEqual([item.get("installedAt") for item in result], [42, 60, None])
 
     def test_flatpak_uninstall_is_removed_and_times_are_normalized(self):
         pacman = "[2026-12-22T23:00:00+0800] [ALPM] installed alpha (1-1)\n"

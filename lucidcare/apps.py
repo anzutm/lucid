@@ -130,6 +130,12 @@ def manual_removable(desktop: Path, binary: Path) -> bool:
             (binary.parent == home / "Applications" and binary.suffix.lower() == ".appimage"))
 
 
+def launcher_created_at(path: Path) -> int | None:
+    # Linux's Python stat_result may omit birth time even when statx provides it.
+    value = command(["stat", "--format=%W", "--", str(path)], timeout=2).strip()
+    return int(value) if value.isdecimal() and int(value) > 0 else None
+
+
 def manual_apps(paths: dict[str, dict[str, str]], known: list[dict[str, Any]]) -> list[dict[str, Any]]:
     local_dir = Path.home() / ".local/share/applications"
     known_ids = {item["id"].casefold() for item in known}
@@ -149,11 +155,13 @@ def manual_apps(paths: dict[str, dict[str, str]], known: list[dict[str, Any]]) -
             size = binary.stat().st_size
         except OSError:
             continue
+        created = launcher_created_at(desktop)
         size_label = f"{size / 1024 ** 2:.1f} MiB berkas" if size >= 1024 ** 2 else f"{size / 1024:.0f} KiB berkas"
         result.append({"id": desktop.stem, "name": entry["name"], "version": "",
                        "source": "Manual", "scope": "user", "origin": "Launcher lokal",
                        "size": size_label, "sizeBytes": size,
                        "description": entry.get("description", ""), "installDate": "",
+                       "installedAt": created, "launcherCreatedAt": created,
                        "icon": local_icon(entry["icon"]), "desktop": filename, "gui": True,
                        "manualPath": str(binary), "warning": architecture_warning(binary),
                        "removable": manual_removable(desktop, binary)})
@@ -239,10 +247,11 @@ def history() -> list[dict[str, str]]:
             action = ("removed" if "uninstall" in change else
                       "installed" if "install" in change else
                       "upgraded" if "update" in change else "")
+            installation = parts[4].strip() if len(parts) > 4 else ""
             if action:
                 rows.append({"time": parts[0], "action": action, "name": parts[2],
                              "detail": parts[3] if len(parts) > 3 else "",
-                             "source": "Flatpak"})
+                             "source": "Flatpak", "scope": installation or scope[2:]})
     def timestamp(row: dict[str, str]) -> float:
         try:
             return datetime.fromisoformat(row["time"].replace("Z", "+00:00")).timestamp()
@@ -252,7 +261,24 @@ def history() -> list[dict[str, str]]:
 
 
 def overview() -> dict[str, Any]:
-    return {"ev": "apps", "items": installed(), "history": history()}
+    events = history()
+    packages = installed()
+    install_events = {}
+    for event in events:
+        if event["action"] not in ("installed", "removed"):
+            continue
+        if event["source"] == "Flatpak" and event.get("detail", "").startswith("runtime/"):
+            continue
+        install_events.setdefault((event["source"], event.get("scope", "system"), event["name"]), event)
+    for item in packages:
+        source = "Pacman" if item["source"] in ("Repo", "AUR/Foreign") else item["source"]
+        event = install_events.get((source, item["scope"], item["id"]))
+        if event and event["action"] == "installed":
+            try:
+                item["installedAt"] = datetime.fromisoformat(event["time"].replace("Z", "+00:00")).timestamp()
+            except ValueError:
+                continue
+    return {"ev": "apps", "items": packages, "history": events}
 
 
 def pacman_removal_error(output: str, item_id: str) -> str:

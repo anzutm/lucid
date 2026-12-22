@@ -37,9 +37,14 @@ Item {
             items.sort((a, b) => (b.sizeBytes || 0) - (a.sizeBytes || 0) || a.name.localeCompare(b.name));
         else if (sortMode === "sizeAsc")
             items.sort((a, b) => (a.sizeBytes || 0) - (b.sizeBytes || 0) || a.name.localeCompare(b.name));
+        else if (sortMode === "recent")
+            items.sort((a, b) => (b.installedAt || 0) - (a.installedAt || 0) || a.name.localeCompare(b.name));
         else if (sortMode === "nameDesc")
             items.sort((a, b) => b.name.localeCompare(a.name));
         return items;
+    }
+    function sourceLabel(source) {
+        return source === "AUR/Foreign" ? "AUR" : source;
     }
     function formatSize(item) {
         const bytes = item.sizeBytes || 0;
@@ -105,9 +110,9 @@ Item {
         equalWidth: false
         options: [
             { key: "installed", label: "Terpasang" },
-            { key: "history", label: "Riwayat" },
             { key: "startup", label: "Startup" },
-            { key: "defaults", label: "Aplikasi bawaan" }
+            { key: "defaults", label: "Aplikasi bawaan" },
+            { key: "history", label: "Riwayat" }
         ]
         current: page.viewMode
         function select(key) {
@@ -185,7 +190,7 @@ Item {
                     kind: "filter"
                     text: modelData === "installed" ? "Dipasang" :
                           modelData === "removed" ? "Dihapus" :
-                          modelData === "upgraded" ? "Diperbarui" : modelData
+                          modelData === "upgraded" ? "Diperbarui" : page.sourceLabel(modelData)
                     selected: (page.historyMode ? page.actionFilter : page.sourceFilter) === modelData
                     onClicked: {
                         if (page.historyMode) page.actionFilter = modelData;
@@ -219,7 +224,8 @@ Item {
             Button {
                 visible: !page.historyMode
                 id: sortButton
-                text: "Urutkan: " + (page.sortMode.startsWith("size") ? "Ukuran " : "Nama ") +
+                text: page.sortMode === "recent" ? "Urutkan: Baru dipasang" :
+                      "Urutkan: " + (page.sortMode.startsWith("size") ? "Ukuran " : "Nama ") +
                       (page.sortMode.endsWith("Desc") ? "↓" : "↑")
                 icon: "sort"
                 size: "xs"
@@ -228,7 +234,8 @@ Item {
                     { key: "name", label: "Nama A–Z", selected: page.sortMode === "name" },
                     { key: "nameDesc", label: "Nama Z–A", selected: page.sortMode === "nameDesc" },
                     { key: "sizeDesc", label: "Ukuran terbesar", selected: page.sortMode === "sizeDesc" },
-                    { key: "sizeAsc", label: "Ukuran terkecil", selected: page.sortMode === "sizeAsc" }
+                    { key: "sizeAsc", label: "Ukuran terkecil", selected: page.sortMode === "sizeAsc" },
+                    { key: "recent", label: "Baru dipasang", selected: page.sortMode === "recent" }
                 ])
                 activeFocusOnTab: true
                 Keys.onReturnPressed: clicked()
@@ -291,8 +298,8 @@ Item {
                         color: Theme.subtext
                         elide: Text.ElideRight
                         text: page.historyMode ?
-                              (row.item.time + "  ·  " + ({installed:"Dipasang",removed:"Dihapus",upgraded:"Diperbarui"}[row.item.action] || row.item.action) + "  ·  " + row.item.source + "  ·  " + row.item.detail) :
-                              (row.item.id + (row.item.version ? "  ·  " + row.item.version : "") + "  ·  " + row.item.source +
+                              (row.item.time + "  ·  " + ({installed:"Dipasang",removed:"Dihapus",upgraded:"Diperbarui"}[row.item.action] || row.item.action) + "  ·  " + page.sourceLabel(row.item.source) + "  ·  " + row.item.detail) :
+                              (row.item.id + (row.item.version ? "  ·  " + row.item.version : "") + "  ·  " + page.sourceLabel(row.item.source) +
                                (row.item.source === "Flatpak" ? " (" + row.item.scope + ")" : "") +
                                (page.formatSize(row.item) ? "  ·  " + page.formatSize(row.item) : "") +
                                (row.item.warning ? "  ·  ⚠ arsitektur berbeda" : ""))
@@ -379,7 +386,13 @@ Item {
             spacing: Theme.dp(5)
             LText { role: "titleMedium"; text: page.selected ? page.selected.name : "" }
             LText { role: "bodySmall"; text: page.selected ? page.selected.id + (page.selected.version ? "  ·  Versi " + page.selected.version : "") + (page.formatSize(page.selected) ? "  ·  " + page.formatSize(page.selected) : "") : "" }
-            LText { role: "bodySmall"; text: page.selected ? "Sumber  " + page.selected.source + "  ·  " + (page.selected.origin || page.selected.scope) : "" }
+            LText { role: "bodySmall"; text: page.selected ? "Sumber  " + page.sourceLabel(page.selected.source) + "  ·  " + (page.selected.origin || page.selected.scope) : "" }
+            LText {
+                role: "bodySmall"
+                visible: !!page.selected?.launcherCreatedAt
+                text: visible ? "Launcher dibuat (perkiraan pemasangan): " +
+                    Qt.formatDateTime(new Date(page.selected.launcherCreatedAt * 1000), "dd MMM yyyy HH:mm") : ""
+            }
             LText { role: "bodySmall"; text: page.selected && page.selected.installDate ? "Dipasang  " + page.selected.installDate : ""; visible: text !== "" }
             LText { role: "bodySmall"; text: page.selected ? page.selected.description : ""; width: parent.width; elide: Text.ElideRight; visible: text !== "" }
             LText { role: "bodySmall"; text: page.selected && page.selected.desktop ? "Launcher  " + page.selected.desktop : ""; width: parent.width; elide: Text.ElideMiddle; visible: text !== "" }
