@@ -487,11 +487,11 @@ class TelemetryCollector:
         failed_total = len(failed_sys) + len(failed_usr)
         issues: list[str] = []
         if failed_total > 0:
-            issues.append(f"{failed_total} unit systemd gagal")
+            issues.append(f"{failed_total} failed systemd units")
         if pacnew_count > 0:
-            issues.append(f"{pacnew_count} file .pacnew perlu direview")
+            issues.append(f"{pacnew_count} .pacnew files need review")
         if orphan_count > 0:
-            issues.append(f"{orphan_count} paket orphan")
+            issues.append(f"{orphan_count} orphaned packages")
 
         if failed_total > 0:
             level = "critical"
@@ -641,7 +641,7 @@ class BtrfsManager:
                 "date": s.get("date", ""),
                 "user": s.get("user", "root"),
                 "cleanup": s.get("cleanup", ""),
-                "description": s.get("description", "") or "(tanpa deskripsi)",
+                "description": s.get("description", "") or "(no description)",
                 "important": str((s.get("userdata") or {}).get("important", "")).lower() == "yes",
                 "active": bool(s.get("active", False)),
                 "default": bool(s.get("default", False)),
@@ -665,10 +665,10 @@ class BtrfsManager:
     def snapshot_changes(self, config: str, pre: int, post: int) -> dict[str, Any]:
         cfg = self._validate_config(config)
         if not 0 < pre < post:
-            return {"ok": False, "detail": "Nomor pasangan snapshot tidak valid"}
+            return {"ok": False, "detail": "Invalid snapshot pair numbers"}
         rc, out, err = run_cmd(["snapper", "-c", cfg, "status", f"{pre}..{post}"], timeout=45.0)
         if rc != 0:
-            return {"ok": False, "detail": (err or out).strip() or "Gagal membaca perubahan snapshot"}
+            return {"ok": False, "detail": (err or out).strip() or "Could not read snapshot changes"}
         lines = out.splitlines()
         return {"ok": True, "lines": lines[:2000], "count": len(lines)}
 
@@ -722,7 +722,7 @@ class BtrfsManager:
 
     def _validate_config(self, config: str) -> str:
         if not re.match(r"^[A-Za-z0-9_.-]+$", config or ""):
-            raise ValueError("nama konfigurasi snapper tidak valid")
+            raise ValueError("Invalid Snapper configuration name")
         return config
 
     def list_snapshots_pkexec(self, config: str = "root") -> dict[str, Any]:
@@ -730,7 +730,7 @@ class BtrfsManager:
         rc, out, err = run_cmd(["pkexec", "snapper", "--jsonout", "-c", cfg, "list"], timeout=60.0)
         if rc != 0:
             if rc in (126, 127):
-                return {"ok": False, "error": "denied", "detail": "Autentikasi dibatalkan"}
+                return {"ok": False, "error": "denied", "detail": "Authentication canceled"}
             return {"ok": False, "error": "snapper_failed", "detail": (err or out).strip() or f"exit {rc}"}
         snaps = self._parse_snapper_json(out, cfg)
         self._cached_snapshots[cfg] = snaps
@@ -744,7 +744,7 @@ class BtrfsManager:
         )
         if rc != 0:
             if rc in (126, 127):
-                return {"ok": False, "error": "denied", "detail": "Autentikasi dibatalkan"}
+                return {"ok": False, "error": "denied", "detail": "Authentication canceled"}
             return {"ok": False, "error": "grant_failed", "detail": (err or out).strip() or f"exit {rc}"}
         return {"ok": True}
 
@@ -752,7 +752,7 @@ class BtrfsManager:
         cfg = self._validate_config(config)
         desc = (description or "").strip()[:120]
         if not desc:
-            return {"ok": False, "error": "invalid", "detail": "Deskripsi snapshot tidak boleh kosong"}
+            return {"ok": False, "error": "invalid", "detail": "Enter a snapshot description"}
         if cleanup not in ("", "number", "timeline", "empty-pre-post"):
             cleanup = "number"
 
@@ -763,7 +763,7 @@ class BtrfsManager:
         rc, out, err = run_cmd(cmd, timeout=90.0)
         if rc != 0:
             if rc in (126, 127):
-                return {"ok": False, "error": "denied", "detail": "Autentikasi dibatalkan"}
+                return {"ok": False, "error": "denied", "detail": "Authentication canceled"}
             return {"ok": False, "error": "create_failed", "detail": (err or out).strip() or f"exit {rc}"}
 
         snap_num = out.strip().splitlines()[-1] if out.strip() else ""
@@ -793,7 +793,7 @@ class BtrfsManager:
     def delete_snapshot(self, config: str, number: int, post: int | None = None) -> dict[str, Any]:
         cfg = self._validate_config(config)
         if not isinstance(number, int) or number <= 0:
-            return {"ok": False, "error": "invalid", "detail": "Nomor snapshot tidak valid"}
+            return {"ok": False, "error": "invalid", "detail": "Invalid snapshot number"}
 
         numbers = [number]
         if post is not None:
@@ -802,7 +802,7 @@ class BtrfsManager:
             post_snap = next((s for s in cached if s["number"] == post and s["type"] == "post"), None)
             if (not pre_snap or not post_snap or str(post_snap["preNumber"]) != str(number)
                     or any(s["active"] or s["default"] for s in (pre_snap, post_snap))):
-                return {"ok": False, "detail": "Pasangan berubah atau dilindungi. Segarkan daftar snapshot."}
+                return {"ok": False, "detail": "The snapshot pair has changed or is protected. Refresh the snapshot list."}
             numbers.append(post)
 
         deleted = []
@@ -810,9 +810,9 @@ class BtrfsManager:
         for target in reversed(numbers):
             rc, out, err = run_cmd(["pkexec", "snapper", "-c", cfg, "delete", "--sync", str(target)], timeout=120.0)
             if rc != 0:
-                detail = "Autentikasi dibatalkan" if rc in (126, 127) else (err or out).strip() or f"exit {rc}"
+                detail = "Authentication canceled" if rc in (126, 127) else (err or out).strip() or f"exit {rc}"
                 if deleted:
-                    detail = f"Snapshot #{deleted[0]} dihapus, tetapi #{target} gagal: {detail}"
+                    detail = f"Removed snapshot #{deleted[0]}. Could not remove #{target}: {detail}"
                 return {"ok": False, "detail": detail, "deletedNumbers": deleted}
             deleted.append(target)
             if cfg in self._cached_snapshots:
@@ -821,11 +821,11 @@ class BtrfsManager:
 
     def run_limine_sync(self) -> dict[str, Any]:
         if not self._has_limine_sync:
-            return {"ok": False, "error": "missing", "detail": "limine-snapper-sync tidak ditemukan"}
+            return {"ok": False, "error": "missing", "detail": "limine-snapper-sync is not installed"}
         rc, out, err = run_cmd(["pkexec", "limine-snapper-sync"], timeout=90.0)
         if rc != 0:
             if rc in (126, 127):
-                return {"ok": False, "error": "denied", "detail": "Autentikasi dibatalkan"}
+                return {"ok": False, "error": "denied", "detail": "Authentication canceled"}
             return {"ok": False, "error": "sync_failed", "detail": (err or out).strip() or f"exit {rc}"}
         return {"ok": True, "output": (out or "").strip()[:240]}
 
@@ -859,9 +859,9 @@ class SystemManager:
 
     def _spawn_terminal_cmd(self, title: str, shell_cmd: str) -> dict[str, Any]:
         if not self._terminal:
-            return {"ok": False, "error": "missing_terminal", "detail": "Tidak ditemukan terminal emulator (alacritty/kitty/konsole)"}
+            return {"ok": False, "error": "missing_terminal", "detail": "No supported terminal emulator found (Alacritty, Kitty, or Konsole)"}
         tname = os.path.basename(self._terminal)
-        wrapped = f'{shell_cmd}; echo ""; read -rp "Selesai. Tekan Enter untuk menutup..." _'
+        wrapped = f'{shell_cmd}; echo ""; read -rp "Done. Press Enter to close..." _'
         if tname == "alacritty":
             cmd = [self._terminal, "--title", title, "-e", "bash", "-c", wrapped]
         elif tname == "kitty":
@@ -995,11 +995,11 @@ class SystemManager:
     def _validate_pacnew_path(path: str) -> str:
         norm = os.path.normpath(path or "")
         if not norm.startswith("/etc/"):
-            raise ValueError("Path harus berada di dalam /etc/")
+            raise ValueError("The path must be inside /etc/")
         if not (norm.endswith(".pacnew") or norm.endswith(".pacsave")):
-            raise ValueError("Hanya file .pacnew atau .pacsave yang diizinkan")
+            raise ValueError("Only .pacnew and .pacsave files are allowed")
         if not os.path.isfile(norm):
-            raise ValueError("File tidak ditemukan")
+            raise ValueError("File not found")
         return norm
 
     def _scheduler_choices(self) -> list[str] | None:
@@ -1077,21 +1077,21 @@ class SystemManager:
 
     def set_scheduler(self, sched: str, mode: str = "auto") -> dict[str, Any]:
         if not self._has_scxctl:
-            return {"ok": False, "error": "missing", "detail": "scxctl tidak ditemukan"}
+            return {"ok": False, "error": "missing", "detail": "scxctl is not installed"}
         sched = (sched or "").strip().lower()
         mode = (mode or "auto").strip().lower()
         allowed_scheds = {"none", "default", "eevdf_default", *(self._scheduler_choices() or [])}
         allowed_modes = {"auto", "gaming", "lowlatency", "powersave", "server"}
         if sched not in allowed_scheds:
-            return {"ok": False, "error": "invalid", "detail": f"Scheduler tidak dikenal: {sched}"}
+            return {"ok": False, "error": "invalid", "detail": f"Unknown scheduler: {sched}"}
         if mode not in allowed_modes:
             mode = "auto"
 
         state = read_text("/sys/kernel/sched_ext/state", "unavailable")
         if state not in {"enabled", "disabled"}:
-            return {"ok": False, "detail": "Status scheduler kernel tidak tersedia"}
+            return {"ok": False, "detail": "Kernel scheduler status unavailable"}
         if state == "enabled" and not self._scheduler_controller()[0]:
-            return {"ok": False, "detail": "Scheduler aktif dikelola di luar scx_loader"}
+            return {"ok": False, "detail": "The active scheduler is managed outside scx_loader"}
 
         if sched in ("none", "default", "eevdf_default"):
             if state == "disabled":
@@ -1105,13 +1105,13 @@ class SystemManager:
         if rc != 0:
             msg = (err or out).strip()
             if any(reason in msg.lower() for reason in ("denied", "not authorized", "dismissed")):
-                return {"ok": False, "error": "denied", "detail": "Autentikasi admin dibatalkan atau ditolak"}
+                return {"ok": False, "error": "denied", "detail": "Administrator authentication was canceled or denied"}
             return {"ok": False, "error": "scx_failed", "detail": msg or f"exit {rc}"}
         return {"ok": True, "sched": sched, "mode": mode}
 
     def check_updates(self) -> dict[str, Any]:
         if not self._has_checkupdates:
-            return {"ok": False, "error": "missing", "detail": "checkupdates tidak ditemukan (install pacman-contrib)"}
+            return {"ok": False, "error": "missing", "detail": "checkupdates is not installed. Install pacman-contrib."}
 
         with self._updates_lock:
             if self._updates_cache["checking"]:
@@ -1129,7 +1129,7 @@ class SystemManager:
                 if m:
                     items.append({"name": m.group(1), "oldVer": m.group(2), "newVer": m.group(3)})
         else:
-            error = (err or out).strip() or f"checkupdates gagal (exit {rc})"
+            error = (err or out).strip() or f"checkupdates failed (exit {rc})"
 
         with self._updates_lock:
             self._updates_cache = {
@@ -1147,14 +1147,14 @@ class SystemManager:
 
     def restart_unit(self, unit: str, scope: str) -> dict[str, Any]:
         if not re.match(r"^[A-Za-z0-9@._:-]+$", unit or ""):
-            return {"ok": False, "error": "invalid", "detail": "Nama unit systemd tidak valid"}
+            return {"ok": False, "error": "invalid", "detail": "Invalid systemd unit name"}
         if scope == "user":
             rc, out, err = run_cmd(["systemctl", "--user", "restart", unit], timeout=15.0)
         else:
             rc, out, err = run_cmd(["pkexec", "systemctl", "restart", unit], timeout=60.0)
         if rc != 0:
             if rc in (126, 127):
-                return {"ok": False, "error": "denied", "detail": "Autentikasi dibatalkan"}
+                return {"ok": False, "error": "denied", "detail": "Authentication canceled"}
             return {"ok": False, "error": "restart_failed", "detail": (err or out).strip() or f"exit {rc}"}
         return {"ok": True, "unit": unit}
 
@@ -1163,7 +1163,7 @@ class SystemManager:
         kind = "pacnew" if norm.endswith(".pacnew") else "pacsave"
         target = norm[: -len("." + kind)]
         if not self._has_meld:
-            return {"ok": False, "error": "missing_meld", "detail": "meld tidak terpasang"}
+            return {"ok": False, "error": "missing_meld", "detail": "Meld is not installed"}
         args = ["meld", target, norm] if os.path.exists(target) else ["meld", norm]
         try:
             subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
@@ -1191,7 +1191,7 @@ class SystemManager:
         rc, out, err = run_cmd(["pkexec", "rm", "-f", norm], timeout=60.0)
         if rc != 0:
             if rc in (126, 127):
-                return {"ok": False, "error": "denied", "detail": "Autentikasi dibatalkan"}
+                return {"ok": False, "error": "denied", "detail": "Authentication canceled"}
             return {"ok": False, "error": "delete_failed", "detail": (err or out).strip() or f"exit {rc}"}
         return {"ok": True, "deleted": norm}
 
@@ -1208,7 +1208,7 @@ class SystemManager:
         rc, out, err = run_cmd(["pkexec", "pacman", "-Rns", "--noconfirm"] + orphans, timeout=120.0)
         if rc != 0:
             if rc in (126, 127):
-                return {"ok": False, "error": "denied", "detail": "Autentikasi dibatalkan"}
+                return {"ok": False, "error": "denied", "detail": "Authentication canceled"}
             return {"ok": False, "error": "orphan_failed", "detail": (err or out).strip() or f"exit {rc}"}
         return {"ok": True, "removed": len(orphans)}
 
@@ -1289,8 +1289,8 @@ class CleanerManager:
                     if saved:
                         reclaim_b = self._parse_human_size(saved.group(1))
         return {
-            "id": "pacman_cache", "title": "Cache paket Pacman",
-            "subtitle": "Dua versi terakhir setiap paket tetap disimpan",
+            "id": "pacman_cache", "title": "Pacman package cache",
+            "subtitle": "Keep the two most recent versions of each package",
             "icon": "inventory_2", "needsRoot": True, "bytes": total_b,
             "reclaimableBytes": reclaim_b, "count": candidates, "risk": "safe",
             "canClean": bool(candidates and candidates > 0),
@@ -1309,8 +1309,8 @@ class CleanerManager:
                 entries.append(f"paru/clone/{name}")
         return {
             "id": "paru_cache",
-            "title": "Cache kompilasi AUR (paru)",
-            "subtitle": "Salinan dan berkas kompilasi yang dapat dibuat ulang",
+            "title": "AUR build cache (paru)",
+            "subtitle": "Cached source copies and build files can be recreated",
             "icon": "build",
             "needsRoot": False,
             "bytes": total_b,
@@ -1324,8 +1324,8 @@ class CleanerManager:
         rc, out, _ = run_cmd(["journalctl", "--disk-usage"], timeout=3.0)
         total_b = self._parse_human_size(out) if rc == 0 else 0
         return {
-            "id": "journal_logs", "title": "Log sistem",
-            "subtitle": "Hapus arsip log yang lebih lama dari 14 hari",
+            "id": "journal_logs", "title": "System logs",
+            "subtitle": "Remove archived logs older than 14 days",
             "icon": "description", "needsRoot": True,
             "bytes": total_b if rc == 0 and out.strip() else None,
             "reclaimableBytes": None, "count": None, "risk": "safe",
@@ -1347,8 +1347,8 @@ class CleanerManager:
                     details.append(f"~/.cache/lucid/{sub}")
         return {
             "id": "lucid_cache",
-            "title": "Cache gambar Lucid",
-            "subtitle": "Bersihkan gambar cache yang dapat dibuat ulang",
+            "title": "Lucid image cache",
+            "subtitle": "Remove cached images that can be recreated",
             "icon": "photo_library",
             "needsRoot": False,
             "bytes": total_b,
@@ -1369,8 +1369,8 @@ class CleanerManager:
             details.append(rel)
         return {
             "id": "config_backups",
-            "title": "Cadangan konfigurasi lama",
-            "subtitle": "Periksa setiap cadangan sebelum menghapusnya",
+            "title": "Old configuration backups",
+            "subtitle": "Review each backup before removing it",
             "icon": "history",
             "needsRoot": False,
             "bytes": total_b,
@@ -1391,8 +1391,8 @@ class CleanerManager:
                 count = 0
         return {
             "id": "trash",
-            "title": "Tempat Sampah",
-            "subtitle": "Kosongkan berkas yang sudah dipindahkan ke Tempat Sampah",
+            "title": "Trash",
+            "subtitle": "Permanently delete files in Trash",
             "icon": "delete_sweep",
             "needsRoot": False,
             "bytes": total_b,
@@ -1467,7 +1467,7 @@ class CleanerManager:
     def _clear_dir_contents(dir_path: str) -> list[str]:
         errors = []
         if os.path.islink(dir_path):
-            return [f"Folder berupa tautan: {dir_path}"]
+            return [f"Folder is a symbolic link: {dir_path}"]
         try:
             with os.scandir(dir_path) as entries:
                 for entry in entries:
@@ -1488,7 +1488,7 @@ class CleanerManager:
         allowed = {"pacman_cache", "paru_cache", "journal_logs", "lucid_cache", "config_backups", "trash"}
         chosen = list(dict.fromkeys(i for i in ids if i in allowed))
         if not chosen:
-            return {"ok": False, "detail": "Pilih minimal satu kategori untuk dibersihkan"}
+            return {"ok": False, "detail": "Select at least one category to clean"}
 
         local_dirs = {
             "lucid_cache": [os.path.join(self._home, ".cache", "lucid", sub) for sub in self.LUCID_REGEN_DIRS],
@@ -1499,9 +1499,9 @@ class CleanerManager:
         if "config_backups" in chosen:
             current = [p.replace(self._home, "~", 1) for p in backups]
             if current != expected_backups:
-                detail = "Daftar cadangan berubah. Segarkan dan periksa kembali target."
+                detail = "The backup list has changed. Refresh and review the files again."
                 return {"ok": False, "detail": detail, "results": [
-                    {"id": key, "ok": False, "detail": detail if key == "config_backups" else "Belum dijalankan"}
+                    {"id": key, "ok": False, "detail": detail if key == "config_backups" else "Not run"}
                     for key in chosen
                 ]}
 
@@ -1531,7 +1531,7 @@ class CleanerManager:
             if self._has_paccache:
                 root_tasks.append(("pacman_cache", "paccache -rk2"))
             else:
-                outcomes["pacman_cache"] = ["paccache tidak tersedia"]
+                outcomes["pacman_cache"] = ["paccache is unavailable"]
         if "journal_logs" in chosen:
             root_tasks.append(("journal_logs", "journalctl --vacuum-time=14d"))
 
@@ -1546,13 +1546,13 @@ class CleanerManager:
                 if code == "0":
                     outcomes[key] = []
                 elif code is not None:
-                    outcomes[key] = [f"Perintah gagal (kode {code})."]
+                    outcomes[key] = [f"Command failed (exit {code})."]
                 else:
-                    outcomes[key] = ["Autentikasi admin dibatalkan" if rc in (126, 127) else
-                                     (err.strip() or "Status pembersihan tidak tersedia")[-600:]]
+                    outcomes[key] = ["Administrator authentication canceled" if rc in (126, 127) else
+                                     (err.strip() or "Cleanup status unavailable")[-600:]]
             if rc in (126, 127) and not codes:
                 for key in chosen:
-                    outcomes.setdefault(key, ["Belum dijalankan karena autentikasi dibatalkan"])
+                    outcomes.setdefault(key, ["Skipped because authentication was canceled"])
 
         for key in chosen:
             if key in outcomes:
@@ -1587,14 +1587,14 @@ class CleanerManager:
     def open_path(self, path: str) -> dict[str, Any]:
         norm = os.path.normpath(path or "")
         if not norm.startswith(self._home) or not os.path.exists(norm):
-            return {"ok": False, "error": "invalid", "detail": "Folder tidak ditemukan"}
+            return {"ok": False, "error": "invalid", "detail": "Folder not found"}
         lumen = os.path.join(self._home, ".config", "quickshell", "lucidlumen", "lumen")
         if os.path.isfile(lumen) and os.access(lumen, os.X_OK):
             cmd = [lumen, norm]
         elif self._has_xdg_open:
             cmd = ["xdg-open", norm]
         else:
-            return {"ok": False, "error": "missing", "detail": "File manager tidak tersedia"}
+            return {"ok": False, "error": "missing", "detail": "File manager unavailable"}
         try:
             subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
             return {"ok": True}
@@ -1961,8 +1961,8 @@ def run_oneshot_check(notify: bool = False) -> int:
 
     if notify and level != "healthy" and shutil.which("notify-send"):
         urgency = "critical" if level == "critical" else "normal"
-        title = "LucidCare: Perlu Perhatian" if level == "attention" else "LucidCare: Unit Systemd Gagal"
-        body = " • ".join(issues) if issues else "Periksa tab System di LucidCare."
+        title = "LucidCare: Attention needed" if level == "attention" else "LucidCare: Failed systemd units"
+        body = " • ".join(issues) if issues else "Check the System tab in LucidCare."
         icon_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "care.svg")
         cmd = ["notify-send", "-a", "LucidCare", "-u", urgency]
         if os.path.isfile(icon_path):

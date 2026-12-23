@@ -16,8 +16,8 @@ Item {
     property bool busy: false
     property bool removing: false
     property string query: ""
-    property string sourceFilter: "Semua"
-    property string actionFilter: "Semua"
+    property string sourceFilter: "All"
+    property string actionFilter: "All"
     property string sortMode: "name"
     property var menuItem: null
     property var selected: null
@@ -27,10 +27,10 @@ Item {
         const q = query.trim().toLowerCase();
         if (historyMode)
             return (catalog.history || []).filter(it =>
-                (actionFilter === "Semua" || it.action === actionFilter) &&
+                (actionFilter === "All" || it.action === actionFilter) &&
                 (!q || (it.name + " " + it.detail + " " + it.source).toLowerCase().includes(q)));
         const items = (catalog.items || []).filter(it =>
-            (sourceFilter === "Semua" || it.source === sourceFilter) &&
+            (sourceFilter === "All" || it.source === sourceFilter) &&
             (!guiOnly || it.gui) &&
             (!q || (it.name + " " + it.id + " " + it.description).toLowerCase().includes(q)));
         if (sortMode === "sizeDesc")
@@ -65,19 +65,19 @@ Item {
         }, res => {
             removing = false;
             if (!res || !res.ok) {
-                win.toast((res && (res.detail || res.error)) || "Gagal memeriksa paket");
+                win.toast((res && (res.detail || res.error)) || "Could not check package details");
                 return;
             }
             pendingRemove = Object.assign({}, item, { token: res.token });
             const manual = item.source === "Manual";
             removeDialog.show({
-                title: "Copot " + item.name + "?",
+                title: "Uninstall " + item.name + "?",
                 message: manual ?
-                         "Berkas yang akan dipindahkan ke Trash:\n• " + res.targets.join("\n• ") +
-                         "\n\nPengaturan dan data login tetap tersimpan." :
-                         "Paket yang akan dihapus:\n• " + res.targets.join("\n• ") +
-                         "\n\nDialog sistem akan meminta kata sandi bila diperlukan.",
-                confirmText: manual ? "Pindah ke Trash" : "Copot paket",
+                         "Files to move to Trash:\n• " + res.targets.join("\n• ") +
+                         "\n\nSettings and sign-in data are kept." :
+                         "Packages to remove:\n• " + res.targets.join("\n• ") +
+                         "\n\nThe system may ask for your password.",
+                confirmText: manual ? "Move to Trash" : "Uninstall package",
                 confirmIcon: "delete", danger: true
             });
         });
@@ -94,7 +94,7 @@ Item {
         app.call("apps_overview", {}, res => {
             busy = false;
             if (!res || !res.ok)
-                win.toast((res && (res.detail || res.error)) || "Gagal memuat aplikasi");
+                win.toast((res && (res.detail || res.error)) || "Could not load apps");
         });
     }
     onShownChanged: if (shown && app && !loaded) { loaded = true; refresh(); }
@@ -109,10 +109,10 @@ Item {
         size: "s"
         equalWidth: false
         options: [
-            { key: "installed", label: "Terpasang" },
+            { key: "installed", label: "Installed" },
             { key: "startup", label: "Startup" },
-            { key: "defaults", label: "Aplikasi bawaan" },
-            { key: "history", label: "Riwayat" }
+            { key: "defaults", label: "Default Apps" },
+            { key: "history", label: "History" }
         ]
         current: page.viewMode
         function select(key) {
@@ -175,7 +175,7 @@ Item {
         TextField {
             width: parent.width
             variant: "search"
-            placeholder: page.historyMode ? "Cari riwayat..." : "Cari aplikasi atau paket..."
+            placeholder: page.historyMode ? "Search history…" : "Search apps or packages…"
             onTextChanged: page.query = text
         }
 
@@ -183,14 +183,14 @@ Item {
             width: parent.width
             spacing: Theme.dp(7)
             Repeater {
-                model: page.historyMode ? ["Semua", "installed", "removed", "upgraded"] :
-                       ["Semua", "Repo", "AUR/Foreign", "Flatpak", "Manual"]
+                model: page.historyMode ? ["All", "installed", "removed", "upgraded"] :
+                       ["All", "Repo", "AUR/Foreign", "Flatpak", "Manual"]
                 Chip {
                     required property string modelData
                     kind: "filter"
-                    text: modelData === "installed" ? "Dipasang" :
-                          modelData === "removed" ? "Dihapus" :
-                          modelData === "upgraded" ? "Diperbarui" : page.sourceLabel(modelData)
+                    text: modelData === "installed" ? "Installed" :
+                          modelData === "removed" ? "Removed" :
+                          modelData === "upgraded" ? "Updated" : page.sourceLabel(modelData)
                     selected: (page.historyMode ? page.actionFilter : page.sourceFilter) === modelData
                     onClicked: {
                         if (page.historyMode) page.actionFilter = modelData;
@@ -203,7 +203,7 @@ Item {
             }
             Button {
                 visible: !page.historyMode
-                text: page.guiOnly ? "Hanya GUI" : "Semua paket"
+                text: page.guiOnly ? "GUI apps only" : "All packages"
                 icon: page.guiOnly ? "desktop_windows" : "inventory_2"
                 size: "xs"
                 variant: "outlined"
@@ -219,23 +219,23 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 role: "labelMedium"
                 color: Theme.subtext
-                text: page.busy ? "" : page.filtered.length + (page.historyMode ? " peristiwa" : " aplikasi / paket")
+                text: page.busy ? "" : page.filtered.length + (page.historyMode ? " events" : " apps / packages")
             }
             Button {
                 visible: !page.historyMode
                 id: sortButton
-                text: page.sortMode === "recent" ? "Urutkan: Baru dipasang" :
-                      "Urutkan: " + (page.sortMode.startsWith("size") ? "Ukuran " : "Nama ") +
+                text: page.sortMode === "recent" ? "Sort: Recently installed" :
+                      "Sort: " + (page.sortMode.startsWith("size") ? "Size " : "Name ") +
                       (page.sortMode.endsWith("Desc") ? "↓" : "↑")
                 icon: "sort"
                 size: "xs"
                 variant: "outlined"
                 onClicked: sortMenu.showAt(sortButton, [
-                    { key: "name", label: "Nama A–Z", selected: page.sortMode === "name" },
-                    { key: "nameDesc", label: "Nama Z–A", selected: page.sortMode === "nameDesc" },
-                    { key: "sizeDesc", label: "Ukuran terbesar", selected: page.sortMode === "sizeDesc" },
-                    { key: "sizeAsc", label: "Ukuran terkecil", selected: page.sortMode === "sizeAsc" },
-                    { key: "recent", label: "Baru dipasang", selected: page.sortMode === "recent" }
+                    { key: "name", label: "Name A–Z", selected: page.sortMode === "name" },
+                    { key: "nameDesc", label: "Name Z–A", selected: page.sortMode === "nameDesc" },
+                    { key: "sizeDesc", label: "Largest first", selected: page.sortMode === "sizeDesc" },
+                    { key: "sizeAsc", label: "Smallest first", selected: page.sortMode === "sizeAsc" },
+                    { key: "recent", label: "Recently installed", selected: page.sortMode === "recent" }
                 ])
                 activeFocusOnTab: true
                 Keys.onReturnPressed: clicked()
@@ -298,11 +298,11 @@ Item {
                         color: Theme.subtext
                         elide: Text.ElideRight
                         text: page.historyMode ?
-                              (row.item.time + "  ·  " + ({installed:"Dipasang",removed:"Dihapus",upgraded:"Diperbarui"}[row.item.action] || row.item.action) + "  ·  " + page.sourceLabel(row.item.source) + "  ·  " + row.item.detail) :
+                              (row.item.time + "  ·  " + ({installed:"Installed",removed:"Removed",upgraded:"Updated"}[row.item.action] || row.item.action) + "  ·  " + page.sourceLabel(row.item.source) + "  ·  " + row.item.detail) :
                               (row.item.id + (row.item.version ? "  ·  " + row.item.version : "") + "  ·  " + page.sourceLabel(row.item.source) +
                                (row.item.source === "Flatpak" ? " (" + row.item.scope + ")" : "") +
                                (page.formatSize(row.item) ? "  ·  " + page.formatSize(row.item) : "") +
-                               (row.item.warning ? "  ·  ⚠ arsitektur berbeda" : ""))
+                               (row.item.warning ? "  ·  ⚠ Architecture mismatch" : ""))
                     }
                 }
                 Row {
@@ -313,7 +313,7 @@ Item {
                     spacing: Theme.dp(6)
                     Button {
                         visible: !page.historyMode
-                        text: "Rincian"
+                        text: "Details"
                         size: "xs"
                         variant: "tonal"
                         onClicked: page.selected = row.item
@@ -322,14 +322,14 @@ Item {
                         id: moreButton
                         visible: !page.historyMode
                         icon: "more_vert"
-                        tooltip: "Aksi untuk " + row.item.name
+                        tooltip: "Actions for " + row.item.name
                         size: "xs"
                         disabled: page.removing
                         onClicked: {
                             page.menuItem = row.item;
                             rowMenu.showAt(moreButton, row.item.source === "Manual" && !row.item.removable ?
-                                [{ key: "location", label: "Buka lokasi" }] :
-                                [{ key: "remove", label: "Copot aplikasi", danger: true }]);
+                                [{ key: "location", label: "Open location" }] :
+                                [{ key: "remove", label: "Uninstall app", danger: true }]);
                         }
                         activeFocusOnTab: true
                         Keys.onReturnPressed: clicked()
@@ -345,7 +345,7 @@ Item {
                     visible: parent.height > 0
                     role: "bodyMedium"
                     color: Theme.subtext
-                    text: page.busy ? "" : "Tidak ada hasil"
+                    text: page.busy ? "" : "No results"
                 }
             }
         }
@@ -363,7 +363,7 @@ Item {
             if (key === "remove") page.previewRemove(item);
             else if (key === "location") page.app.call("open_path", { path: item.manualPath }, res => {
                 if (!res || !res.ok)
-                    page.win.toast((res && (res.detail || res.error)) || "Gagal membuka lokasi");
+                    page.win.toast((res && (res.detail || res.error)) || "Could not open location");
             });
             page.menuItem = null;
         }
@@ -385,20 +385,20 @@ Item {
             anchors.margins: Theme.dp(16)
             spacing: Theme.dp(5)
             LText { role: "titleMedium"; text: page.selected ? page.selected.name : "" }
-            LText { role: "bodySmall"; text: page.selected ? page.selected.id + (page.selected.version ? "  ·  Versi " + page.selected.version : "") + (page.formatSize(page.selected) ? "  ·  " + page.formatSize(page.selected) : "") : "" }
-            LText { role: "bodySmall"; text: page.selected ? "Sumber  " + page.sourceLabel(page.selected.source) + "  ·  " + (page.selected.origin || page.selected.scope) : "" }
+            LText { role: "bodySmall"; text: page.selected ? page.selected.id + (page.selected.version ? "  ·  Version " + page.selected.version : "") + (page.formatSize(page.selected) ? "  ·  " + page.formatSize(page.selected) : "") : "" }
+            LText { role: "bodySmall"; text: page.selected ? "Source  " + page.sourceLabel(page.selected.source) + "  ·  " + (page.selected.origin || page.selected.scope) : "" }
             LText {
                 role: "bodySmall"
                 visible: !!page.selected?.launcherCreatedAt
-                text: visible ? "Launcher dibuat (perkiraan pemasangan): " +
-                    Qt.formatDateTime(new Date(page.selected.launcherCreatedAt * 1000), "dd MMM yyyy HH:mm") : ""
+                text: visible ? "Launcher created (estimated install date): " +
+                    Qt.formatDateTime(new Date(page.selected.launcherCreatedAt * 1000), "yyyy-MM-dd HH:mm") : ""
             }
-            LText { role: "bodySmall"; text: page.selected && page.selected.installDate ? "Dipasang  " + page.selected.installDate : ""; visible: text !== "" }
+            LText { role: "bodySmall"; text: page.selected && page.selected.installDate ? "Installed  " + page.selected.installDate : ""; visible: text !== "" }
             LText { role: "bodySmall"; text: page.selected ? page.selected.description : ""; width: parent.width; elide: Text.ElideRight; visible: text !== "" }
             LText { role: "bodySmall"; text: page.selected && page.selected.desktop ? "Launcher  " + page.selected.desktop : ""; width: parent.width; elide: Text.ElideMiddle; visible: text !== "" }
             LText { role: "bodySmall"; text: page.selected && page.selected.manualPath ? "Program  " + page.selected.manualPath : ""; width: parent.width; elide: Text.ElideMiddle; visible: text !== "" }
             LText { role: "bodySmall"; text: page.selected && page.selected.warning ? page.selected.warning : ""; width: parent.width; wrapMode: Text.WordWrap; color: Theme.error; visible: text !== "" }
-            Button { text: "Tutup"; size: "xs"; variant: "tonal"; onClicked: page.selected = null }
+            Button { text: "Close"; size: "xs"; variant: "tonal"; onClicked: page.selected = null }
         }
     }
 
@@ -414,9 +414,9 @@ Item {
             }, res => {
                 page.removing = false;
                 if (res && res.ok)
-                    page.win.toast(item.name + " berhasil dihapus");
+                    page.win.toast(item.name + " removed");
                 else
-                    page.win.toast((res && (res.detail || res.error)) || "Penghapusan gagal");
+                    page.win.toast((res && (res.detail || res.error)) || "Removal failed");
             });
             page.pendingRemove = null;
         }

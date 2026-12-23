@@ -106,7 +106,7 @@ FloatingWindow {
                 e.accepted = true;
             } else if ((ctrl && e.key === Qt.Key_R) || e.key === Qt.Key_F5) {
                 win.app.refreshRequested(win.page);
-                if (win.page !== "apps") win.toast("Menyegarkan tab " + win.page + "...");
+                if (win.page !== "apps") win.toast("Refreshing tab " + win.page + "...");
                 e.accepted = true;
             }
         }
@@ -173,10 +173,10 @@ FloatingWindow {
                 width: Math.min(Theme.dp(590), Math.max(Theme.dp(340), head.width - brand.width - actions.width - Theme.dp(44)))
                 inline: true
                 options: [
-                    { key: "overview", label: "Ringkasan", icon: "monitor_heart" },
+                    { key: "overview", label: "Overview", icon: "monitor_heart" },
                     { key: "btrfs", label: "Btrfs", icon: "hard_drive" },
-                    { key: "system", label: "Sistem", icon: "shield" },
-                    { key: "cleaner", label: "Pembersih", icon: "delete_sweep" },
+                    { key: "system", label: "System", icon: "shield" },
+                    { key: "cleaner", label: "Cleaner", icon: "delete_sweep" },
                     { key: "apps", label: "Apps", icon: "apps" }
                 ]
                 current: win.page
@@ -197,13 +197,13 @@ FloatingWindow {
                     kind: "assist"
                     selected: win.app.ready
                     icon: win.app.ready ? "check_circle" : "sync"
-                    text: win.app.ready ? "Daemon aktif" : "Menghubungkan"
+                    text: win.app.ready ? "Daemon running" : "Connecting"
                     onClicked: {
                         win.app.call("ping", {}, (res) => {
                             if (res && res.ok)
-                                win.toast("cared.py merespons (PID " + win.app.daemonPid + ")");
+                                win.toast("cared.py responded (PID " + win.app.daemonPid + ")");
                             else
-                                win.toast("Daemon belum siap");
+                                win.toast("Daemon is not ready");
                         });
                     }
                 }
@@ -213,10 +213,10 @@ FloatingWindow {
                     variant: "tonal"
                     size: "s"
                     icon: "refresh"
-                    tooltip: "Segarkan (F5)"
+                    tooltip: "Refresh (F5)"
                     onClicked: {
                         win.app.refreshRequested(win.page);
-                        if (win.page !== "apps") win.toast("Menyegarkan " + win.page + "...");
+                        if (win.page !== "apps") win.toast("Refreshing " + win.page + "...");
                     }
                 }
             }

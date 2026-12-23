@@ -35,11 +35,11 @@ Rectangle {
     }
     readonly property string stateLabel: {
         if (!dgpuPresent)
-            return "dGPU tidak terdeteksi";
+            return "Discrete GPU not detected";
         if (!dgpuAwake)
-            return "Hemat daya";
+            return "Power saving";
         const w = (dgpu.watts !== null && dgpu.watts !== undefined) ? (" • " + dgpu.watts.toFixed(1) + " W") : "";
-        return (dgpu.pstate || "Aktif") + w;
+        return (dgpu.pstate || "Active") + w;
     }
 
     implicitHeight: content.implicitHeight + Theme.dp(36)
@@ -89,15 +89,15 @@ Rectangle {
                     LText {
                         role: "titleMedium"
                         weight: 620
-                        text: "Grafis hibrida"
+                        text: "Hybrid graphics"
                     }
 
                     LText {
                         role: "labelSmall"
                         color: Theme.subtext
                         text: dgpuAwake && dgpu.driver
-                              ? ("Driver NVIDIA " + dgpu.driver + " • Runtime PM: " + (dgpu.runtimeStatus || "active"))
-                              : "Intel Iris Xe dan NVIDIA"
+                              ? ("NVIDIA driver " + dgpu.driver + " • Runtime PM: " + (dgpu.runtimeStatus || "active"))
+                              : "Intel Iris Xe and NVIDIA"
                     }
                 }
             }
@@ -176,9 +176,9 @@ Rectangle {
                         role: "bodyMedium"
                         tabular: true
                         text: igpu && igpu.present && igpu.curMhz > 0
-                              ? "Frekuensi: " + igpu.curMhz + " MHz" +
-                                (igpu.maxMhz > 0 ? " · Maksimum " + igpu.maxMhz + " MHz" : "")
-                              : "Frekuensi tidak tersedia"
+                              ? "Frequency: " + igpu.curMhz + " MHz" +
+                                (igpu.maxMhz > 0 ? " · Maximum " + igpu.maxMhz + " MHz" : "")
+                              : "Frequency unavailable"
                     }
                 }
             }
@@ -203,18 +203,18 @@ Rectangle {
                         width: parent.width
                         role: "titleSmall"
                         elide: Text.ElideRight
-                        text: dgpu && dgpu.name ? dgpu.name : "GPU NVIDIA"
+                        text: dgpu && dgpu.name ? dgpu.name : "NVIDIA GPU"
                     }
                     LText {
                         width: parent.width
                         wrapMode: Text.WordWrap
                         role: "bodyMedium"
-                        text: "Pemakaian GPU: " + (panel.dgpuAwake && typeof dgpu.utilPct === "number"
-                              ? dgpu.utilPct + "%" : "tidak tersedia")
+                        text: "GPU usage: " + (panel.dgpuAwake && typeof dgpu.utilPct === "number"
+                              ? dgpu.utilPct + "%" : "unavailable")
                     }
                     LText {
                         role: "bodyMedium"
-                        text: "VRAM: " + (panel.hasVram ? dgpu.vramUsedMb + " / " + dgpu.vramTotalMb + " MiB" : "tidak tersedia")
+                        text: "VRAM: " + (panel.hasVram ? dgpu.vramUsedMb + " / " + dgpu.vramTotalMb + " MiB" : "unavailable")
                     }
                     LinearProgress {
                         visible: panel.hasVram
@@ -247,7 +247,7 @@ Rectangle {
                     anchors.verticalCenter: parent.verticalCenter
                     role: "labelLarge"
                     weight: 600
-                    text: "Proses Aktif di NVIDIA dGPU (" + panel.dgpuProcs.length + ")"
+                    text: "Active processes on the NVIDIA GPU (" + panel.dgpuProcs.length + ")"
                 }
 
                 LText {
@@ -256,7 +256,7 @@ Rectangle {
                     anchors.verticalCenter: parent.verticalCenter
                     role: "labelSmall"
                     color: Theme.warning
-                    text: "Proses berikut menahan dGPU tetap terjaga"
+                    text: "These processes keep the discrete GPU awake"
                 }
             }
 
@@ -267,8 +267,8 @@ Rectangle {
                 role: "bodySmall"
                 color: Theme.subtext
                 text: panel.dgpuAwake
-                      ? "Tidak ada aplikasi pengguna yang tercatat memakai VRAM (dGPU mungkin aktif karena output monitor eksternal)."
-                      : "Tidak ada proses aktif — dGPU dalam mode hemat daya."
+                      ? "No applications are reported as using VRAM. An external monitor may keep the discrete GPU active."
+                      : "No active processes. The discrete GPU is in power-saving mode."
             }
 
             Repeater {
@@ -302,7 +302,7 @@ Rectangle {
                             weight: 560
                             width: Math.min(implicitWidth, Math.max(0, parent.width - processIcon.width - processPid.width - parent.spacing * 2))
                             elide: Text.ElideRight
-                            text: modelData.name || "Proses"
+                            text: modelData.name || "Process"
                         }
 
                         LText {
@@ -344,7 +344,7 @@ Rectangle {
                             role: "labelMedium"
                             tabular: true
                             color: Theme.subtext
-                            text: typeof modelData.smPct === "number" ? "SM " + modelData.smPct + "%" : "SM tidak tersedia"
+                            text: typeof modelData.smPct === "number" ? "SM " + modelData.smPct + "%" : "SM usage unavailable"
                         }
 
                         LText {
@@ -354,7 +354,7 @@ Rectangle {
                             tabular: true
                             width: Math.max(Theme.dp(74), implicitWidth)
                             horizontalAlignment: Text.AlignRight
-                            text: (modelData.vramMb || 0) > 0 ? (modelData.vramMb + " MiB") : "Tidak tersedia"
+                            text: (modelData.vramMb || 0) > 0 ? (modelData.vramMb + " MiB") : "Unavailable"
                         }
                     }
                 }

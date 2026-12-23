@@ -21,13 +21,13 @@ Item {
 
     function fmtGiB(bytes) {
         if (typeof bytes !== "number" || bytes < 0)
-            return "Tidak tersedia";
+            return "Unavailable";
         return (bytes / (1024 * 1024 * 1024)).toFixed(1) + " GiB";
     }
 
     function fmtMiBOrGiB(bytes) {
         if (typeof bytes !== "number" || bytes < 0)
-            return "Tidak tersedia";
+            return "Unavailable";
         const gib = bytes / (1024 * 1024 * 1024);
         if (gib >= 1.0)
             return gib.toFixed(2) + " GiB";
@@ -36,15 +36,15 @@ Item {
 
     function fmtUptime(sec) {
         if (!sec || sec < 0)
-            return "Tidak tersedia";
+            return "Unavailable";
         const d = Math.floor(sec / 86400);
         const h = Math.floor((sec % 86400) / 3600);
         const m = Math.floor((sec % 3600) / 60);
         if (d > 0)
-            return d + "h " + h + "j " + m + "m";
+            return d + "d " + h + "h " + m + "m";
         if (h > 0)
-            return h + " jam " + m + " mnt";
-        return m + " menit";
+            return h + " hr " + m + " min";
+        return m + " min";
     }
 
     readonly property color healthColor: {
@@ -59,19 +59,19 @@ Item {
 
     readonly property string healthTitle: {
         if (!hlth)
-            return "Memuat status sistem…";
+            return "Loading system status…";
         if (hlth.level === "critical")
-            return "Perlu tindakan segera";
+            return "Immediate action needed";
         if (hlth.level === "attention")
-            return "Ada hal yang perlu diperiksa";
-        return "Sistem CachyOS Sehat";
+            return "Some items need attention";
+        return "CachyOS is healthy";
     }
 
     readonly property var power: tel ? tel.power : null
     readonly property bool batteryReadable: !!(power && power.batteryPresent && power.capacity >= 0)
     readonly property string schedulerName: hlth && hlth.scheduler ? hlth.scheduler.scxOps || "" : ""
     readonly property string wifiText: "Wi-Fi: " + (tel && tel.temps && typeof tel.temps.wifi === "number"
-                                                     ? tel.temps.wifi.toFixed(0) + "°C" : "tidak tersedia")
+                                                     ? tel.temps.wifi.toFixed(0) + "°C" : "unavailable")
 
     component StatusChip: Item {
         id: status
@@ -152,48 +152,48 @@ Item {
                         spacing: Theme.dp(10)
                         LText {
                             role: "bodyMedium"
-                            text: "Waktu aktif: " + (tel ? page.fmtUptime(tel.uptimeSec) : "tidak tersedia")
+                            text: "Uptime: " + (tel ? page.fmtUptime(tel.uptimeSec) : "unavailable")
                         }
                         LText {
                             role: "bodyMedium"
                             tabular: true
-                            text: "Beban: " + (tel && tel.loadAvg ? tel.loadAvg.map(v => v.toFixed(2)).join(" / ") : "tidak tersedia")
+                            text: "Load: " + (tel && tel.loadAvg ? tel.loadAvg.map(v => v.toFixed(2)).join(" / ") : "unavailable")
                             HoverHandler { id: loadHover }
                             Controls.ToolTip.visible: loadHover.hovered
-                            Controls.ToolTip.text: "rata-rata 1 / 5 / 15 menit"
+                            Controls.ToolTip.text: "1-, 5-, and 15-minute averages"
                         }
                     }
                     Flow {
                         width: parent.width
                         spacing: Theme.dp(8)
                         StatusChip {
-                            text: "Systemd: " + (hlth ? hlth.failedCount + " gagal" : "tidak tersedia")
+                            text: "Systemd: " + (hlth ? hlth.failedCount + " failed" : "unavailable")
                             icon: "check_circle"
                             destination: hlth && hlth.failedCount > 0 ? "system" : ""
                         }
                         StatusChip {
-                            text: ".pacnew: " + (hlth ? hlth.pacnewCount : "tidak tersedia")
+                            text: ".pacnew: " + (hlth ? hlth.pacnewCount : "unavailable")
                             icon: "description"
                             destination: hlth && hlth.pacnewCount > 0 ? "system" : ""
                         }
                         StatusChip {
                             visible: !!hlth && hlth.orphanCount > 0
-                            text: (hlth ? hlth.orphanCount : "") + " paket tanpa pemakai"
+                            text: (hlth ? hlth.orphanCount : "") + " orphaned packages"
                             destination: "system"
                         }
                         StatusChip {
                             icon: "tune"
                             tooltip: page.schedulerName
                             text: SchedulerNames.label(page.schedulerName ||
-                                (hlth && hlth.scheduler && hlth.scheduler.scxState === "disabled" ? "bawaan" : ""))
+                                (hlth && hlth.scheduler && hlth.scheduler.scxState === "disabled" ? "default" : ""))
                         }
                         StatusChip {
                             icon: "hard_drive"
-                            text: "Limine Snapper: " + (!hlth ? "tidak tersedia" : hlth.limineSnapperEnabled ? "aktif" : "nonaktif")
+                            text: "Limine Snapper: " + (!hlth ? "unavailable" : hlth.limineSnapperEnabled ? "active" : "inactive")
                         }
                         StatusChip {
                             visible: !page.batteryReadable
-                            text: page.power && page.power.acOnline ? "Daya AC" : "Daya tidak tersedia"
+                            text: page.power && page.power.acOnline ? "AC power" : "Power reading unavailable"
                             icon: "power"
                         }
                         StatusChip {
@@ -220,34 +220,34 @@ Item {
                 MetricCard {
                     width: metricGrid.cardW
                     iconName: "speed"
-                    title: "Prosesor (CPU)"
-                    badgeText: typeof tel?.cpu?.tempC === "number" ? tel.cpu.tempC.toFixed(1) + "°C" : "Suhu tidak tersedia"
+                    title: "Processor (CPU)"
+                    badgeText: typeof tel?.cpu?.tempC === "number" ? tel.cpu.tempC.toFixed(1) + "°C" : "Temperature unavailable"
                     badgeColor: (tel && tel.cpu && typeof tel.temps?.cpuLimitC === "number" && tel.cpu.tempC >= tel.temps.cpuLimitC) ? Theme.alpha(Theme.error, 0.2) : Theme.secondaryContainer
                     badgeFg: (tel && tel.cpu && typeof tel.temps?.cpuLimitC === "number" && tel.cpu.tempC >= tel.temps.cpuLimitC) ? Theme.error : Theme.fgSecondaryContainer
-                    valueText: (tel && tel.cpu) ? (tel.cpu.usagePct.toFixed(1) + "%") : "Tidak tersedia"
-                    subValueText: (tel && tel.cpu) ? ((tel.cpu.freqMhz > 0 ? tel.cpu.freqMhz + " MHz" : "Frekuensi tidak tersedia") + " · " + tel.cpu.cores + " thread") : ""
+                    valueText: (tel && tel.cpu) ? (tel.cpu.usagePct.toFixed(1) + "%") : "Unavailable"
+                    subValueText: (tel && tel.cpu) ? ((tel.cpu.freqMhz > 0 ? tel.cpu.freqMhz + " MHz" : "Frequency unavailable") + " · " + tel.cpu.cores + (tel.cpu.cores === 1 ? " thread" : " threads")) : ""
                     progress: (tel && tel.cpu) ? (tel.cpu.usagePct / 100.0) : 0
-                    footerText: (tel && tel.cpu) ? tel.cpu.model : "Data prosesor tidak tersedia"
+                    footerText: (tel && tel.cpu) ? tel.cpu.model : "CPU data unavailable"
                 }
 
                 // RAM & Zram Card
                 MetricCard {
                     width: metricGrid.cardW
                     iconName: "memory"
-                    title: "Memori & Zram"
+                    title: "Memory and Zram"
                     badgeText: (tel && tel.memory && tel.memory.zram && tel.memory.zram.present && tel.memory.zram.ratio > 0)
                                ? ("zram " + tel.memory.zram.ratio.toFixed(1) + "x")
-                               : ((tel && tel.memory && tel.memory.zram && tel.memory.zram.present) ? "zram aktif" : "")
-                    valueText: (tel && tel.memory) ? page.fmtGiB(tel.memory.usedBytes) : "Tidak tersedia"
+                               : ((tel && tel.memory && tel.memory.zram && tel.memory.zram.present) ? "zram active" : "")
+                    valueText: (tel && tel.memory) ? page.fmtGiB(tel.memory.usedBytes) : "Unavailable"
                     subValueText: (tel && tel.memory) ? ("/ " + page.fmtGiB(tel.memory.totalBytes) + " (" + tel.memory.usedPct.toFixed(0) + "%)") : ""
                     progress: (tel && tel.memory) ? (tel.memory.usedPct / 100.0) : 0
                     footerText: {
                         if (!tel || !tel.memory)
-                            return "Data memori tidak tersedia";
+                            return "Memory data unavailable";
                         const z = tel.memory.zram;
                         if (z && z.present)
-                            return "Zram (" + z.algo + "): " + page.fmtMiBOrGiB(z.comprBytes) + " fisik ← " + page.fmtMiBOrGiB(z.dataBytes) + " data";
-                        return "Swap terpakai: " + page.fmtMiBOrGiB(tel.memory.swapUsedBytes);
+                            return "Zram (" + z.algo + "): " + page.fmtMiBOrGiB(z.comprBytes) + " physical ← " + page.fmtMiBOrGiB(z.dataBytes) + " data";
+                        return "Swap used: " + page.fmtMiBOrGiB(tel.memory.swapUsedBytes);
                     }
                 }
 
@@ -255,12 +255,12 @@ Item {
                 MetricCard {
                     width: metricGrid.cardW
                     iconName: "hard_drive"
-                    title: "Penyimpanan (/ Btrfs)"
-                    badgeText: typeof tel?.temps?.nvme === "number" ? "NVMe " + tel.temps.nvme.toFixed(0) + "°C" : "Suhu tidak tersedia"
-                    valueText: (tel && tel.disk) ? page.fmtGiB(tel.disk.usedBytes) : "Tidak tersedia"
+                    title: "Storage (/ on Btrfs)"
+                    badgeText: typeof tel?.temps?.nvme === "number" ? "NVMe " + tel.temps.nvme.toFixed(0) + "°C" : "Temperature unavailable"
+                    valueText: (tel && tel.disk) ? page.fmtGiB(tel.disk.usedBytes) : "Unavailable"
                     subValueText: (tel && tel.disk) ? ("/ " + page.fmtGiB(tel.disk.totalBytes) + " (" + tel.disk.usedPct.toFixed(0) + "%)") : ""
                     progress: (tel && tel.disk) ? (tel.disk.usedPct / 100.0) : 0
-                    footerText: (tel && tel.disk) ? ("Tersisa " + page.fmtGiB(tel.disk.freeBytes) + " di partisi root") : ""
+                    footerText: (tel && tel.disk) ? ("Free: " + page.fmtGiB(tel.disk.freeBytes) + " on the root partition") : ""
                 }
 
                 // Power & Thermals Card
@@ -268,10 +268,10 @@ Item {
                     width: metricGrid.cardW
                     iconName: "battery_charging_full"
                     visible: page.batteryReadable
-                    title: "Daya & Sensor"
-                    badgeText: page.power && page.power.acOnline ? "Daya AC" : ""
-                    valueText: page.batteryReadable ? page.power.capacity + "%" : "Tidak tersedia"
-                    subValueText: typeof page.power?.watts === "number" ? page.power.watts.toFixed(1) + " W" : "Daya tidak tersedia"
+                    title: "Power and sensors"
+                    badgeText: page.power && page.power.acOnline ? "AC power" : ""
+                    valueText: page.batteryReadable ? page.power.capacity + "%" : "Unavailable"
+                    subValueText: typeof page.power?.watts === "number" ? page.power.watts.toFixed(1) + " W" : "Power reading unavailable"
                     progress: page.batteryReadable ? page.power.capacity / 100 : -1
                     footerText: page.wifiText
                 }
@@ -309,7 +309,7 @@ Item {
                             anchors.verticalCenter: parent.verticalCenter
                             role: "titleSmall"
                             weight: 620
-                            text: "Grafik 60 detik terakhir"
+                            text: "Last 60 seconds"
                         }
                     }
 
@@ -326,8 +326,8 @@ Item {
                         SparklineChart {
                             width: chartGrid.cw
                             title: "CPU"
-                            modeA: "Suhu"
-                            modeB: "Pemakaian"
+                            modeA: "Temperature"
+                            modeB: "Usage"
                             activeMode: page.cpuChartMode
                             onModePicked: (idx) => page.cpuChartMode = idx
                             unit: page.cpuChartMode === 0 ? "°C" : "%"
@@ -340,9 +340,9 @@ Item {
 
                         SparklineChart {
                             width: chartGrid.cw
-                            title: "GPU NVIDIA"
-                            modeA: "Suhu"
-                            modeB: "Daya"
+                            title: "NVIDIA GPU"
+                            modeA: "Temperature"
+                            modeB: "Power"
                             activeMode: page.gpuChartMode
                             onModePicked: (idx) => page.gpuChartMode = idx
                             unit: page.gpuChartMode === 0 ? "°C" : " W"

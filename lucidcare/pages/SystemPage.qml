@@ -36,7 +36,7 @@ Item {
             if (res && res.ok)
                 page.win.toast(typeof okMsg === "function" ? okMsg(res) : okMsg);
             else
-                page.win.toast((res && (res.detail || res.error)) || "Operasi gagal");
+                page.win.toast((res && (res.detail || res.error)) || "Operation failed");
         });
     }
 
@@ -45,14 +45,14 @@ Item {
             return;
         app.systemBusy = true;
         schedulerState = "running";
-        schedulerDetail = "Mengganti scheduler…";
+        schedulerDetail = "Switching scheduler…";
         app.call("set_scheduler", { sched: sched, mode: mode }, res => {
             app.systemBusy = false;
             schedulerState = res && res.ok ? "success" : "failed";
-            const target = sched === "default" ? "EEVDF (bawaan)" :
+            const target = sched === "default" ? "EEVDF (default)" :
                            SchedulerNames.key(page.sched?.scxOps) === sched ? page.sched.scxOps : sched;
-            schedulerDetail = res && res.ok ? "Penggantian berhasil · " + SchedulerNames.label(target) :
-                "Penggantian gagal · " + (res && (res.detail || res.error) || "Status tidak tersedia");
+            schedulerDetail = res && res.ok ? "Switch succeeded · " + SchedulerNames.label(target) :
+                "Switch failed · " + (res && (res.detail || res.error) || "Status unavailable");
         });
     }
 
@@ -65,9 +65,9 @@ Item {
             page.app.checkingUpdates = false;
             if (res && res.ok) {
                 const c = res.count || 0;
-                page.win.toast(c > 0 ? (c + " paket siap diperbarui") : "Paket repositori sudah mutakhir");
+                page.win.toast(c > 0 ? (c + " packages ready to update") : "Repository packages are up to date");
             } else {
-                page.win.toast((res && (res.detail || res.error)) || "Gagal memeriksa pembaruan");
+                page.win.toast((res && (res.detail || res.error)) || "Could not check for updates");
             }
         });
     }
@@ -159,7 +159,7 @@ Item {
                                     anchors.verticalCenter: parent.verticalCenter
                                     role: "titleSmall"
                                     weight: 620
-                                    text: "Pembaruan paket"
+                                    text: "Package updates"
                                 }
                             }
 
@@ -180,7 +180,7 @@ Item {
                                     variant: "outlined"
                                     size: "xs"
                                     icon: "refresh"
-                                    text: page.app.checkingUpdates ? "Mengecek..." : "Cek Update"
+                                    text: page.app.checkingUpdates ? "Checking…" : "Check for updates"
                                     disabled: page.app.checkingUpdates || !(tools && tools.hasCheckupdates)
                                     activeFocusOnTab: !disabled
                                     onClicked: page.triggerUpdateCheck()
@@ -194,18 +194,18 @@ Item {
                             width: parent.width
                             wrapMode: Text.WordWrap
                             role: "bodyMedium"
-                            text: !sys ? "Data tidak tersedia" :
-                                  page.app.checkingUpdates ? "Sedang memeriksa pembaruan…" :
-                                  !updates || !updates.checked ? "Belum pernah dicek" :
-                                  updates.error ? "Pemeriksaan gagal · " + updates.error :
-                                  updates.count + " paket repositori siap diperbarui"
+                            text: !sys ? "Data unavailable" :
+                                  page.app.checkingUpdates ? "Checking for updates…" :
+                                  !updates || !updates.checked ? "No update check yet" :
+                                  updates.error ? "Check failed · " + updates.error :
+                                  updates.count + " repository packages ready to update"
                         }
                         LText {
                             visible: !!updates?.checkedAt
                             role: "bodySmall"
                             color: Theme.subtext
-                            text: updates?.checkedAt ? "Terakhir dicek: " +
-                                  Qt.formatDateTime(new Date(updates.checkedAt * 1000), "dd MMM yyyy HH:mm") : ""
+                            text: updates?.checkedAt ? "Last checked: " +
+                                  Qt.formatDateTime(new Date(updates.checkedAt * 1000), "yyyy-MM-dd HH:mm") : ""
                         }
 
                         // Action buttons for update + orphans
@@ -218,8 +218,8 @@ Item {
                                 variant: "filled"
                                 size: "xs"
                                 icon: "download"
-                                text: "Perbarui paket"
-                                onClicked: page.runOp("launch_update_terminal", { useAur: false }, "Membuka terminal untuk sudo pacman -Syu")
+                                text: "Update packages"
+                                onClicked: page.runOp("launch_update_terminal", { useAur: false }, "Opening a terminal for sudo pacman -Syu")
                             }
 
                             Button {
@@ -227,15 +227,15 @@ Item {
                                 variant: "outlined"
                                 size: "xs"
                                 icon: "terminal"
-                                text: "Perbarui juga AUR"
-                                onClicked: page.runOp("launch_update_terminal", { useAur: true }, "Membuka terminal untuk paru -Syu")
+                                text: "Update including AUR"
+                                onClicked: page.runOp("launch_update_terminal", { useAur: true }, "Opening a terminal for paru -Syu")
                             }
 
                             Button {
                                 visible: !!(updates && updates.items && updates.items.length > 0)
                                 variant: "text"
                                 size: "xs"
-                                text: page.showUpdateList ? "Tutup daftar" : ("Lihat daftar (" + (updates && updates.items ? updates.items.length : 0) + ")")
+                                text: page.showUpdateList ? "Hide list" : ("Show list (" + (updates && updates.items ? updates.items.length : 0) + ")")
                                 onClicked: page.showUpdateList = !page.showUpdateList
                             }
                         }
@@ -283,7 +283,7 @@ Item {
 
                         Button {
                             visible: page.showUpdateList && (updates?.items?.length || 0) > page.updateLimit
-                            text: "Tampilkan lebih banyak paket"
+                            text: "Show more packages"
                             size: "xs"
                             variant: "outlined"
                             activeFocusOnTab: visible
@@ -343,7 +343,7 @@ Item {
                                     anchors.verticalCenter: parent.verticalCenter
                                     role: "titleSmall"
                                     weight: 620
-                                    text: "Unit systemd gagal"
+                                    text: "Failed systemd units"
                                 }
                             }
 
@@ -365,7 +365,7 @@ Item {
                                     weight: 650
                                     tabular: true
                                     color: page.failedUnits.length > 0 ? Theme.error : Theme.success
-                                    text: page.failedUnits.length + " unit gagal"
+                                    text: page.failedUnits.length + " failed units"
                                 }
                             }
                         }
@@ -375,7 +375,7 @@ Item {
                             width: parent.width
                             role: "bodySmall"
                             color: Theme.subtext
-                            text: "Semua service systemd (system & user) berjalan normal tanpa unit yang gagal."
+                            text: "No failed system or user systemd units."
                         }
 
                         // Failed units list with per-unit restart
@@ -431,7 +431,7 @@ Item {
                                         onClicked: page.runOp(
                                             "restart_unit",
                                             { unit: modelData.unit, scope: modelData.scope },
-                                            "Unit " + modelData.unit + " berhasil direstart"
+                                            "Unit " + modelData.unit + " restarted"
                                         )
                                     }
                                 }
@@ -465,8 +465,8 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: Theme.dp(10)
                     Icon { name: "check_circle"; size: Theme.dp(20); color: Theme.success }
-                    LText { role: "titleSmall"; text: "Semua beres" }
-                    LText { role: "bodySmall"; color: Theme.subtext; text: "Unit, berkas konfigurasi, dan paket tanpa pemakai" }
+                    LText { role: "titleSmall"; text: "All clear" }
+                    LText { role: "bodySmall"; color: Theme.subtext; text: "Units, configuration files, and orphaned packages" }
                 }
             }
 
@@ -483,7 +483,7 @@ Item {
                     y: Theme.dp(16)
                     width: parent.width - Theme.dp(32)
                     spacing: Theme.dp(8)
-                    LText { role: "titleSmall"; text: page.orphans.length + " paket tanpa pemakai" }
+                    LText { role: "titleSmall"; text: page.orphans.length + " orphaned packages" }
                     LText {
                         width: parent.width
                         wrapMode: Text.Wrap
@@ -491,13 +491,13 @@ Item {
                         text: page.orphans.join(", ")
                     }
                     Button {
-                        text: "Hapus paket tanpa pemakai"
+                        text: "Remove orphaned packages"
                         variant: "outlined"
                         size: "xs"
                         danger: true
                         icon: "delete"
                         disabled: page.app.systemBusy
-                        onClicked: page.runOp("remove_orphans", {}, r => r.removed + " paket dihapus")
+                        onClicked: page.runOp("remove_orphans", {}, r => r.removed + " packages removed")
                     }
                 }
             }
@@ -554,15 +554,15 @@ Item {
                                 LText {
                                     role: "titleMedium"
                                     weight: 620
-                                    text: "Resolver .pacnew & .pacsave (" + page.pacnewList.length + ")"
+                                    text: "Pending .pacnew and .pacsave files (" + page.pacnewList.length + ")"
                                 }
 
                                 LText {
                                     role: "labelSmall"
                                     color: Theme.subtext
                                     text: page.pacnewList.length > 0
-                                          ? "Bandingkan perubahan konfigurasi baru di Meld, lalu merge atau hapus file .pacnew"
-                                          : "Semua konfigurasi /etc sinkron — tidak ada file .pacnew tertinggal"
+                                          ? "Compare the configuration in Meld, then merge or remove the .pacnew file"
+                                          : "No pending .pacnew files in /etc"
                                 }
                             }
                         }
@@ -574,9 +574,9 @@ Item {
                             variant: "filled"
                             size: "s"
                             icon: "terminal"
-                            text: "Pacdiff Interaktif"
+                            text: "Interactive pacdiff"
                             disabled: page.app.systemBusy
-                            onClicked: page.runOp("merge_pacnew_terminal", { path: "" }, "Membuka pacdiff di terminal")
+                            onClicked: page.runOp("merge_pacnew_terminal", { path: "" }, "Opening pacdiff in a terminal")
                         }
                     }
 
@@ -595,14 +595,14 @@ Item {
                                 item: modelData
                                 hasMeld: !!(tools && tools.hasMeld)
                                 busy: page.app.systemBusy
-                                onViewDiff: (it) => page.runOp("view_pacnew_diff", { path: it.path }, "Membuka diff " + it.name + " di Meld")
-                                onMergeTerminal: (it) => page.runOp("merge_pacnew_terminal", { path: it.path }, "Membuka terminal merge untuk " + it.name)
+                                onViewDiff: (it) => page.runOp("view_pacnew_diff", { path: it.path }, "Opening comparison for " + it.name + " in Meld")
+                                onMergeTerminal: (it) => page.runOp("merge_pacnew_terminal", { path: it.path }, "Opening a merge terminal for " + it.name)
                                 onDeleteRequested: (it) => {
                                     page._pendingDeletePacnew = it;
                                     confirmPacnewDlg.show({
-                                        title: "Hapus " + it.name + "." + it.kind + "?",
-                                        message: "File " + it.path + " akan dihapus permanen. Pastikan perubahan yang diperlukan sudah kamu review atau gabungkan ke " + it.target + ".",
-                                        confirmText: "Hapus File",
+                                        title: "Remove " + it.name + "." + it.kind + "?",
+                                        message: "File " + it.path + " will be permanently removed. Review or merge any changes you need into " + it.target + ".",
+                                        confirmText: "Remove file",
                                         confirmIcon: "delete_forever",
                                         danger: true
                                     });
@@ -629,7 +629,7 @@ Item {
                 return;
             const p = page._pendingDeletePacnew.path;
             page._pendingDeletePacnew = null;
-            page.runOp("delete_pacnew", { path: p }, "Berhasil menghapus " + p);
+            page.runOp("delete_pacnew", { path: p }, "Removed " + p);
         }
         onCancelled: page._pendingDeletePacnew = null
     }

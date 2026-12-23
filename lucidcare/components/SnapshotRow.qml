@@ -53,10 +53,10 @@ Rectangle {
                     role: "bodySmall"
                     color: Theme.subtext
                     text: row.numbers + " · " + Snapshots.relativeDate(row.latest.date, new Date()) +
-                          (row.members.some(s => s.important) ? (row.locked ? " · Penting · Terkunci" : " · Penting · Kunci terbuka") : "")
+                          (row.members.some(s => s.important) ? (row.locked ? " · Important · Locked" : " · Important · Unlocked") : "")
                     HoverHandler { id: dateHover }
                     Controls.ToolTip.visible: dateHover.hovered
-                    Controls.ToolTip.text: row.members.map(s => "#" + s.number + " · " + (s.date || "Tanggal tidak tersedia")).join("\n")
+                    Controls.ToolTip.text: row.members.map(s => "#" + s.number + " · " + (s.date || "Date unavailable")).join("\n")
                 }
             }
 
@@ -68,7 +68,7 @@ Rectangle {
                 IconButton {
                     icon: row.expanded ? "expand_less" : "expand_more"
                     size: "s"
-                    tooltip: row.expanded ? "Lipat rincian" : "Buka rincian"
+                    tooltip: row.expanded ? "Hide details" : "Show details"
                     activeFocusOnTab: true
                     onClicked: row.expanded = !row.expanded
                     Keys.onReturnPressed: clicked()
@@ -78,7 +78,7 @@ Rectangle {
                     id: more
                     icon: "more_vert"
                     size: "s"
-                    tooltip: "Opsi snapshot " + row.numbers
+                    tooltip: "Options for snapshot " + row.numbers
                     activeFocusOnTab: true
                     onClicked: row.menuRequested(more, row.members)
                     Keys.onReturnPressed: clicked()
@@ -103,9 +103,9 @@ Rectangle {
                         width: parent.width
                         role: "labelLarge"
                         text: "#" + modelData.number +
-                              (modelData.type === "pre" ? " · Sebelum" : modelData.type === "post" ? " · Sesudah" : "") +
-                              (modelData.important ? " · Penting" : "") +
-                              (parent.protectedSnap ? " · Aktif atau bawaan" : "")
+                              (modelData.type === "pre" ? " · Before" : modelData.type === "post" ? " · After" : "") +
+                              (modelData.important ? " · Important" : "") +
+                              (parent.protectedSnap ? " · Active or default" : "")
                     }
                     LText {
                         width: parent.width
@@ -114,7 +114,7 @@ Rectangle {
                         text: Snapshots.relativeDate(modelData.date, new Date())
                         HoverHandler { id: fullDateHover }
                         Controls.ToolTip.visible: fullDateHover.hovered
-                        Controls.ToolTip.text: modelData.date || "Tanggal tidak tersedia"
+                        Controls.ToolTip.text: modelData.date || "Date unavailable"
                     }
                     Controls.TextArea {
                         width: parent.width
@@ -123,14 +123,14 @@ Rectangle {
                         padding: 0
                         wrapMode: TextEdit.Wrap
                         textFormat: TextEdit.PlainText
-                        text: modelData.description || "(tanpa deskripsi)"
+                        text: modelData.description || "(no description)"
                         color: Theme.text
                         font: detailFont.font
                         background: null
                     }
                     LText { id: detailFont; role: "bodyMedium"; visible: false }
                     Button {
-                        text: "Hapus #" + modelData.number
+                        text: "Remove #" + modelData.number
                         icon: "delete"
                         size: "xs"
                         variant: "outlined"

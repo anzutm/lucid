@@ -9,5 +9,5 @@ function format(name) {
 }
 
 function label(name) {
-    return "Scheduler: " + (format(name) || "tidak tersedia");
+    return "Scheduler: " + (format(name) || "unavailable");
 }

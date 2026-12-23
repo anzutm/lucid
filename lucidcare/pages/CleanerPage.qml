@@ -36,11 +36,11 @@ Item {
         const unknown = selection.some(item => typeof item.reclaimableBytes !== "number");
         if (!unknown)
             return Format.size(measured);
-        return measured ? Format.size(measured) + " + belum terukur" : "ukuran tidak tersedia";
+        return measured ? Format.size(measured) + " + unmeasured space" : "size unavailable";
     }
 
     function cleanLabel(selection) {
-        return "Bersihkan " + selection.length + " item (" + summary(selection) + ")";
+        return "Clean " + selection.length + (selection.length === 1 ? " item (" : " items (") + summary(selection) + ")";
     }
 
     function toggleId(id) {
@@ -53,7 +53,7 @@ Item {
     function selectSafe() {
         selectedIds = safeItems.filter(it => Format.actionable(it) && it.reclaimableBytes > 0).map(it => it.id);
         if (!selectedIds.length)
-            win.toast("Tidak ada item aman dengan perkiraan ruang yang bisa dibebaskan");
+            win.toast("No safe items with an estimated space saving");
     }
 
     function requestClean() {
@@ -84,12 +84,12 @@ Item {
                     return {
                         title: it.title,
                         ok: !!outcome?.ok,
-                        detail: outcome ? outcome.detail : res?.detail || "Hasil tidak tersedia"
+                        detail: outcome ? outcome.detail : res?.detail || "Result unavailable"
                     };
                 })
             };
             selectedIds = selectedIds.filter(id => !args.ids.includes(id));
-            win.toast(res?.ok ? "Pembersihan selesai" : "Ada kategori yang gagal dibersihkan");
+            win.toast(res?.ok ? "Cleanup complete" : "Some categories could not be cleaned");
         });
     }
 
@@ -146,8 +146,8 @@ Item {
                         width: parent.width
                         wrapMode: Text.WordWrap
                         role: "titleMedium"
-                        text: cln ? "Potensi hemat: " + (cln.reclaimablePartial && !cln.totalReclaimableBytes ? "tidak tersedia" :
-                                    Format.size(cln.totalReclaimableBytes) + (cln.reclaimablePartial ? " terhitung" : "")) : "Memindai penyimpanan…"
+                        text: cln ? "Potential savings: " + (cln.reclaimablePartial && !cln.totalReclaimableBytes ? "unavailable" :
+                                    Format.size(cln.totalReclaimableBytes) + (cln.reclaimablePartial ? " measured" : "")) : "Scanning storage…"
                     }
                     Flow {
                         width: parent.width
@@ -156,7 +156,7 @@ Item {
                             variant: "tonal"
                             size: "s"
                             icon: "select_all"
-                            text: "Pilih Aman"
+                            text: "Select safe items"
                             disabled: page.app.cleanerBusy || !page.items.length
                             activeFocusOnTab: !disabled
                             onClicked: page.selectSafe()
@@ -168,7 +168,7 @@ Item {
                             size: "s"
                             danger: true
                             icon: "delete_sweep"
-                            text: page.selectedItems.length ? page.cleanLabel(page.selectedItems) : "Bersihkan terpilih"
+                            text: page.selectedItems.length ? page.cleanLabel(page.selectedItems) : "Clean selected items"
                             disabled: page.app.cleanerBusy || !page.selectedItems.length
                             activeFocusOnTab: !disabled
                             onClicked: page.requestClean()
@@ -178,16 +178,16 @@ Item {
                     }
                     LText {
                         role: "bodyMedium"
-                        text: "Pemakaian partisi /"
+                        text: "Root partition usage (/)"
                     }
                     LText {
                         width: parent.width
                         wrapMode: Text.WordWrap
                         role: "bodySmall"
                         color: Theme.subtext
-                        text: disk ? Format.size(disk.usedBytes) + " dari " + Format.size(disk.totalBytes) +
-                                     " · " + disk.usedPct.toFixed(0) + "% · Tersisa " + Format.size(disk.freeBytes)
-                                   : "Kapasitas tidak tersedia"
+                        text: disk ? Format.size(disk.usedBytes) + " of " + Format.size(disk.totalBytes) +
+                                     " · " + disk.usedPct.toFixed(0) + "% · Free " + Format.size(disk.freeBytes)
+                                   : "Capacity unavailable"
                     }
 
                     LinearProgress {
@@ -217,15 +217,15 @@ Item {
                     spacing: Theme.dp(6)
                     LText {
                         role: "titleMedium"
-                        text: page.app.cleanerBusy ? "Pembersihan berlangsung…" : "Hasil pembersihan"
+                        text: page.app.cleanerBusy ? "Cleaning…" : "Cleanup results"
                     }
                     LText {
                         visible: !!page.cleanupResult
                         width: parent.width
                         wrapMode: Text.WordWrap
                         role: "bodyMedium"
-                        text: "Ruang dibebaskan (perubahan ruang kosong): " + Format.size(page.cleanupResult?.freedBytes) +
-                              (page.cleanupResult?.measurementPartial ? " · Pengukuran sebagian" : "")
+                        text: "Space freed (change in free space): " + Format.size(page.cleanupResult?.freedBytes) +
+                              (page.cleanupResult?.measurementPartial ? " · Partial measurement" : "")
                     }
                     Repeater {
                         model: page.cleanupResult?.results || []
@@ -236,7 +236,7 @@ Item {
                             textFormat: Text.PlainText
                             role: "bodySmall"
                             color: modelData.ok ? Theme.success : Theme.error
-                            text: modelData.title + " · " + (modelData.ok ? "Berhasil" : "Gagal") +
+                            text: modelData.title + " · " + (modelData.ok ? "Succeeded" : "Failed") +
                                   (modelData.detail ? "\n" + modelData.detail : "")
                         }
                     }
@@ -244,8 +244,8 @@ Item {
             }
 
             Repeater {
-                model: [{ title: "Pembersihan aman", items: page.safeItems },
-                        { title: "Perlu diperiksa", items: page.reviewItems }]
+                model: [{ title: "Safe cleanup", items: page.safeItems },
+                        { title: "Needs review", items: page.reviewItems }]
                 delegate: Rectangle {
                     required property var modelData
                     visible: modelData.items.length > 0
@@ -319,13 +319,13 @@ Item {
                             LText {
                                 role: "titleMedium"
                                 weight: 620
-                                text: "Folder terbesar di folder pribadi"
+                                text: "Largest folders in your home directory"
                             }
 
                             LText {
                                 role: "labelSmall"
                                 color: Theme.subtext
-                                text: "Persentase dibanding total ukuran semua subfolder langsung yang terbaca, termasuk folder tersembunyi."
+                                text: "Percentages are based on the total size of readable immediate subfolders, including hidden folders."
                             }
                         }
                     }
@@ -413,13 +413,13 @@ Item {
                                     variant: "standard"
                                     size: "xs"
                                     icon: "open_in_new"
-                                    tooltip: "Buka " + modelData.path
+                                    tooltip: "Open " + modelData.path
                                     activeFocusOnTab: true
                                     Keys.onReturnPressed: clicked()
                                     Keys.onSpacePressed: clicked()
                                     onClicked: page.app.call("open_path", { path: modelData.path }, (res) => {
                                         if (!res || !res.ok)
-                                            page.win.toast("Gagal membuka folder");
+                                            page.win.toast("Could not open folder");
                                     })
                                 }
                             }
@@ -448,7 +448,7 @@ Item {
         header: LText {
             padding: Theme.dp(16)
             role: "titleMedium"
-            text: "Konfirmasi pembersihan"
+            text: "Confirm cleanup"
         }
         contentItem: Controls.ScrollView {
             implicitHeight: Math.min(confirmation.implicitHeight, Math.max(Theme.dp(90), page.height - Theme.dp(175)))
@@ -463,8 +463,8 @@ Item {
                 background: null
                 text: page.pendingItems.map(it => "• " + it.title + " — " + Format.size(it.reclaimableBytes) +
                     (it.id === "config_backups" ? "\n" + (it.details || []).join("\n") : "")).join("\n\n") +
-                    "\n\nTarget yang dibersihkan akan dihapus permanen." +
-                    (page.pendingItems.some(it => it.id === "trash") ? "\nIsi Tempat Sampah tidak bisa dipulihkan dari sana setelah dikosongkan." : "")
+                    "\n\nSelected files will be permanently deleted." +
+                    (page.pendingItems.some(it => it.id === "trash") ? "\nEmptying Trash permanently deletes its contents." : "")
             }
         }
         footer: Item {
@@ -476,7 +476,7 @@ Item {
                 spacing: Theme.dp(8)
                 Button {
                     id: cancelButton
-                    text: "Batal"
+                    text: "Cancel"
                     variant: "outlined"
                     activeFocusOnTab: true
                     onClicked: confirmCleanDlg.close()

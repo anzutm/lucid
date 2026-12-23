@@ -99,13 +99,13 @@ FocusScope {
                     LText {
                         role: "titleMedium"
                         weight: 630
-                        text: "Buat Snapshot Btrfs Baru"
+                        text: "Create a Btrfs snapshot"
                     }
 
                     LText {
                         role: "bodySmall"
                         color: Theme.subtext
-                        text: "Konfigurasi Snapper: " + dlg.configName + " (butuh autentikasi pkexec)"
+                        text: "Snapper configuration: " + dlg.configName + " (administrator authentication required)"
                     }
                 }
             }
@@ -115,8 +115,8 @@ FocusScope {
 
                 width: parent.width
                 variant: "outlined"
-                label: "Deskripsi snapshot"
-                placeholder: "mis. Sebelum update kernel / edit Hyprland"
+                label: "Snapshot description"
+                placeholder: "e.g. Before updating the kernel or editing Hyprland settings"
                 onAccepted: dlg.submit()
                 onEscaped: dlg.hide()
             }
@@ -128,7 +128,7 @@ FocusScope {
                 LText {
                     role: "labelMedium"
                     color: Theme.subtext
-                    text: "Algoritma pembersihan otomatis (cleanup):"
+                    text: "Automatic cleanup policy:"
                 }
 
                 Row {
@@ -137,7 +137,7 @@ FocusScope {
                     Chip {
                         kind: "filter"
                         selected: dlg.cleanupAlgo === "number"
-                        text: "number (rekomendasi)"
+                        text: "number (recommended)"
                         activeFocusOnTab: true
                         Keys.onReturnPressed: clicked()
                         Keys.onSpacePressed: clicked()
@@ -157,7 +157,7 @@ FocusScope {
                     Chip {
                         kind: "filter"
                         selected: dlg.cleanupAlgo === ""
-                        text: "permanen"
+                        text: "keep indefinitely"
                         activeFocusOnTab: true
                         Keys.onReturnPressed: clicked()
                         Keys.onSpacePressed: clicked()
@@ -173,7 +173,7 @@ FocusScope {
                 Button {
                     variant: "text"
                     size: "s"
-                    text: "Batal"
+                    text: "Cancel"
                     activeFocusOnTab: true
                     Keys.onReturnPressed: clicked()
                     Keys.onSpacePressed: clicked()
@@ -184,7 +184,7 @@ FocusScope {
                     variant: "filled"
                     size: "s"
                     icon: "add"
-                    text: "Buat Snapshot"
+                    text: "Create snapshot"
                     disabled: descField.text.trim().length === 0 || dlg.busy
                     activeFocusOnTab: !disabled
                     Keys.onReturnPressed: clicked()

@@ -681,7 +681,7 @@ Singleton {
         onTriggered: {
             root.xdgBusy = false;
             root.xdgSetFinished(!!(setProc.reply && setProc.reply.ok),
-                                setProc.reply && setProc.reply.error ? setProc.reply.error : "Perubahan startup gagal disimpan.");
+                                setProc.reply && setProc.reply.error ? setProc.reply.error : "Could not save the startup change.");
             root.refresh();
         }
     }

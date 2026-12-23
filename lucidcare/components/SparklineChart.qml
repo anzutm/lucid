@@ -118,7 +118,7 @@ Rectangle {
             role: "bodyMedium"
             tabular: true
             color: chart.lineColor
-            text: typeof chart.latestVal === "number" ? chart.latestVal.toFixed(1) + chart.unit : "Tidak tersedia"
+            text: typeof chart.latestVal === "number" ? chart.latestVal.toFixed(1) + chart.unit : "Unavailable"
         }
 
         // Smooth Canvas sparkline
@@ -209,9 +209,9 @@ Rectangle {
             role: "bodyMedium"
             color: Theme.text
             elide: Text.ElideRight
-            text: "Skala " + chart.minVal + "–" + chart.maxVal + chart.unit +
-                  (typeof chart.thermalLimit === "number" ? " · Batas panas " + chart.thermalLimit + "°C" :
-                   chart.unit === "°C" ? " · Batas panas tidak tersedia" : "")
+            text: "Scale " + chart.minVal + "–" + chart.maxVal + chart.unit +
+                  (typeof chart.thermalLimit === "number" ? " · Temperature limit " + chart.thermalLimit + "°C" :
+                   chart.unit === "°C" ? " · Temperature limit unavailable" : "")
         }
     }
 }

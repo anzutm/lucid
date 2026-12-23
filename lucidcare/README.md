@@ -1,97 +1,62 @@
 # LucidCare
 
-**LucidCare** adalah modul **Quickshell** native untuk **CachyOS + Hyprland + Lucid** yang menggabungkan monitoring hardware/Hybrid GPU, manajemen snapshot Btrfs/Snapper, audit kesehatan sistem + resolver `.pacnew`, dan pembersih penyimpanan aman dalam satu jendela yang menyatu dengan tema Material 3 Expressive Lucid (`qs.lucidui` & `Theme`).
+LucidCare brings hardware monitoring, Snapper snapshot management, system maintenance, storage cleanup, and app management into one Quickshell window for CachyOS, Hyprland, and Lucid. It uses Lucid's Material 3 Expressive components and theme.
 
----
+## Features
 
-## Fitur Utama
+1. **Overview** (`overview`). See system health, CPU usage and temperature, memory and Zram, root filesystem usage, NVMe temperature, power, and available sensor readings. The hybrid graphics panel lists Intel Iris Xe clock speeds and NVIDIA usage, power, temperature, VRAM, and active processes when available. It avoids polling NVIDIA while the GPU is suspended in D3cold.
+2. **Btrfs** (`btrfs`). View allocations, mounted subvolumes, Snapper snapshots, and Limine sync status. Search snapshots, inspect pre/post changes, and follow the Limine recovery guide. Creating or removing snapshots requires administrator authentication. Important snapshots must be unlocked before removal. If Snapper restricts read access, load snapshots once as administrator or grant read access to the wheel group with `ALLOW_GROUPS=wheel` and `SYNC_ACL=yes`.
+3. **System** (`system`). Review failed system and user systemd units, restart units, check pending repository updates with `checkupdates`, and launch updates in a terminal with `pacman -Syu` or `paru -Syu`. Review orphaned packages and `.pacnew` or `.pacsave` files. Compare files in Meld, merge them in a terminal, or run interactive `pacdiff`. The scheduler picker shows the schedulers reported by `scx_loader`. The boot log groups repeated errors and can hide ACPI patterns.
+4. **Cleaner** (`cleaner`). Review Pacman and paru caches, regenerable Lucid image caches, old configuration backups, system logs, and Trash. LucidCare shows the selected targets before cleanup and reports the result for each category. Cleanup uses `paccache -rk2` and `journalctl --vacuum-time=14d` for the categories that require administrator access. The folder list shows the largest immediate subfolders of your home directory.
+5. **Apps** (`apps`).
+   - **Installed** lists explicitly installed Pacman packages, Flatpak apps, and local programs with launchers in `~/.local/share/applications`. Search, filter by source or GUI support, and sort by name, size, or recent installation. For manual apps, the launcher creation date is an estimate when available. Foreign packages appear under **AUR**, which also includes locally built packages that Pacman classifies as foreign.
+   - Package details show the source, description, launcher, and installation date when available. Review the removal preview before uninstalling. For supported manual installs, LucidCare moves the launcher, program, and associated icon to Trash. Other manual launchers offer **Open location**. A warning appears when a binary's architecture differs from the host's.
+   - **Startup** shares the app list and XDG autostart settings with Lucid Settings. Add, enable, disable, or remove startup entries. Changes take effect at the next sign-in.
+   - **Default Apps** shows the handlers that GIO reports for common file types and links. Change a single type or apply an app across supported types in a category. Unsupported types are skipped and listed. **Undo** restores the previous user associations if they have not changed since the last operation.
+   - **History** shows install, removal, and upgrade events from `/var/log/pacman.log` and `flatpak history`, sorted by time.
 
-1. **Overview & Hybrid GPU Monitor (`overview`)**
-   - Status kesehatan sistem (*Healthy / Attention / Critical*) + chip pintasan cepat.
-   - Metrik real-time: **CPU** (usage, frekuensi, suhu `coretemp`), **RAM & Zram** (`zstd`, rasio kompresi), **Storage (`/`)** + suhu NVMe, serta **Daya & Sensor**.
-   - **Hybrid Graphics Panel:** memantau clock **Intel Iris Xe** dan **NVIDIA dGPU** (P-state `P0`–`P8`, Watt, suhu, VRAM, dan daftar proses aktif di dGPU) dengan perlindungan `D3cold` agar tidak membangunkan dGPU yang sedang tidur.
-2. **Btrfs & Snapper Manager (`btrfs`)**
-   - Alokasi `btrfs filesystem df /` (*Data*, *Metadata DUP*, *System*, *GlobalReserve*) dan daftar seluruh subvolume terpasang.
-   - Status `limine-snapper-sync.service`, `snapper-timeline.timer`, `snapper-cleanup.timer`, dan tombol sinkronisasi Limine.
-   - Daftar snapshot Snapper dengan pencarian, tombol **Izinkan Akses Tanpa Password (1x)** (`ALLOW_GROUPS=wheel SYNC_ACL=yes`), serta buat & hapus snapshot via `pkexec`.
-3. **System Health, Packages & `.pacnew` Resolver (`system`)**
-   - Deteksi unit `systemctl --failed` (system & user) + tombol restart per unit.
-   - Cek pending updates (`checkupdates`), tombol update cepat di terminal (`pacman -Syu` / `paru -Syu`), dan pembersih paket orphan.
-   - Info scheduler (`sched_ext` / `ananicy-cpp`).
-   - Scanner `.pacnew` & `.pacsave` di `/etc` lengkap dengan statistik `+baris / -baris`, tombol **Diff (Meld)**, **Merge (Terminal)**, **Pacdiff Interaktif**, dan hapus terkonfirmasi.
-   - Ringkasan `journalctl -b -p err` terkelompok + filter toggle *noise* ACPI BIOS.
-4. **Storage Analyzer & Safe Cleaner (`cleaner`)**
-   - Pemindaian & preview rincian target untuk Pacman cache (`paccache -rk2`), cache regenerable Lucid, backup config lama, journal logs (`vacuum-time=14d`), cache build `paru`, dan Trash.
-   - Konfirmasi eksplisit sebelum menghapus apa pun & batch `pkexec` sekali prompt.
-   - Grafik 8 folder terbesar di `/home` dengan tombol buka langsung di file manager.
-5. **Apps (`apps`)**
-   - Daftar paket pacman yang dipasang explicit, aplikasi Flatpak, dan launcher manual di `~/.local/share/applications` yang menunjuk ke program lokal. Tersedia nama, ikon launcher, versi bila diketahui, sumber, ukuran, pencarian, filter GUI, dan urutan nama, ukuran, atau pemasangan terbaru. Aplikasi manual memakai tanggal pembuatan launcher sebagai perkiraan jika tersedia.
-   - Riwayat install, hapus, dan upgrade dari `/var/log/pacman.log` serta `flatpak history`, diurutkan menurut waktu termasuk zona waktunya.
-   - Detail paket memuat sumber, tanggal pemasangan bila tersedia, deskripsi, dan launcher. Sebelum uninstall paket terkelola, LucidCare menampilkan daftar paket yang akan dihapus. Autentikasi memakai dialog polkit bila perlu, lalu daftar diperbarui setelah selesai. Instalasi manual mandiri di `~/.local/bin` atau AppImage di `~/Applications` dapat dihapus dengan memindahkan launcher, program, dan ikon miliknya ke Trash setelah meninjau daftar berkas. Pengaturan dan data login tetap tersimpan. Launcher manual lain menyediakan tombol lokasi, dan peringatan ditampilkan bila arsitektur binari berbeda. Paket foreign ditampilkan sebagai `AUR` karena pacman tidak membedakan paket AUR dari paket lokal.
-   - Subhalaman Startup memakai sumber yang sama dengan Lucid Settings: aplikasi Hyprland yang dibuka saat login dan entri XDG autostart. Aplikasi bisa ditambahkan dari daftar terpasang, dimatikan, diaktifkan, atau dihapus dari startup. Entri XDG sistem dinonaktifkan lewat salinan pengguna tanpa mengubah berkas sistem. Status XDG global ditampilkan dan bisa diatur bila sesi desktop tidak menjalankannya sendiri. Perubahan startup berlaku saat login berikutnya.
+## Run LucidCare
 
-   - Aplikasi bawaan menampilkan handler desktop untuk format umum dan tautan. Pilihan yang didukung ditentukan oleh GIO. Perubahan disimpan untuk jenis yang dipilih di profil pengguna.
-
----
-
-## Cara Menjalankan
-
-Aplikasi sudah terpasang di launcher (`lucidlens` / `luciddocks`) sebagai **LucidCare**, dan juga tersedia via CLI (`lucidcare` di `~/.local/bin/lucidcare`):
+Open **LucidCare** from the launcher or use the `lucidcare` command. In a source checkout, the launcher script is `./lucidcare/care`.
 
 ```bash
-lucidcare                    # Buka LucidCare (tab Ringkasan)
-lucidcare btrfs              # Langsung ke tab Btrfs & Snapper
-lucidcare system             # Langsung ke tab System & .pacnew
-lucidcare cleaner            # Langsung ke tab Storage & Cleaner
-lucidcare apps               # Langsung ke tab Apps
-lucidcare --check            # Audit kesehatan cepat 1x (output JSON)
-lucidcare --check --notify   # Audit cepat + kirim notifikasi jika ada masalah
-lucidcare --dev overview     # Mode development dengan hot-reload & log terminal
-lucidcare --install          # Install ulang lucid.care.desktop
-lucidcare --quit             # Matikan instance yang sedang berjalan
+lucidcare                   # Open Overview
+lucidcare btrfs             # Open Btrfs
+lucidcare system            # Open System
+lucidcare cleaner           # Open Cleaner
+lucidcare apps              # Open Apps
+lucidcare --check           # Print a one-shot health report as JSON
+lucidcare --check --notify  # Send a desktop notification if an issue is found
+lucidcare --dev overview    # Run with hot reload and terminal logs
+lucidcare --install         # Install or refresh the desktop entry
+lucidcare --quit            # Stop the running instance
 ```
 
-## Shortcut Keyboard di Dalam Jendela
-- `Ctrl+1` / `Ctrl+2` / `Ctrl+3` / `Ctrl+4` / `Ctrl+5` — pindah ke tab *Ringkasan* / *Btrfs* / *Sistem* / *Pembersih* / *Apps*
-- `Ctrl+Tab` / `Ctrl+Shift+Tab` — berpindah tab berurutan
-- `F5` atau `Ctrl+R` — segarkan data tab aktif
-- `Ctrl+W` atau `Ctrl+Q` — tutup jendela (instance otomatis keluar setelah 5 menit idle; polling daemon langsung berhenti begitu jendela ditutup)
-- `Esc` — tutup dialog modal aktif
+## Keyboard shortcuts
 
----
+| Shortcut | Action |
+| --- | --- |
+| `Ctrl+1` through `Ctrl+5` | Open Overview, Btrfs, System, Cleaner, or Apps |
+| `Ctrl+Tab` / `Ctrl+Shift+Tab` | Move to the next or previous tab |
+| `F5` / `Ctrl+R` | Refresh the active page |
+| `Ctrl+W` / `Ctrl+Q` | Close the window. The instance exits after five minutes of inactivity. |
+| `Esc` | Close the active dialog |
 
-## Arsitektur & File
+## Architecture
 
-```text
-/home/anzu/Documents/Coding Project/lucidcare/
-├── care.qml                         # Entrypoint Quickshell (symlink → ~/.config/quickshell/care.qml)
-├── PLAN.md                          # Rencana pengembangan 6 tahapan
-├── README.md
-└── lucidcare/                       # Modul QML & Backend (symlink → ~/.config/quickshell/lucidcare)
-    ├── care                         # Skrip launcher IPC single-instance (QS_APP_ID=lucid.care)
-    ├── care.svg                     # Ikon aplikasi
-    ├── cared.py                     # Daemon backend Python JSON-lines
-    ├── apps.py                      # Inventaris paket & riwayat
-    ├── CareApp.qml                  # Koordinator proses daemon, state, IPC & idle timer
-    ├── CareWindow.qml               # Jendela FloatingWindow native Lucid
-    ├── pages/
-    │   ├── OverviewPage.qml
-    │   ├── BtrfsPage.qml
-    │   ├── SystemPage.qml
-    │   ├── CleanerPage.qml
-    │   ├── AppsPage.qml
-    │   └── StartupPage.qml
-    └── components/
-        ├── MetricCard.qml
-        ├── GpuPanel.qml
-        ├── SnapshotRow.qml
-        ├── CreateSnapshotDialog.qml
-        ├── ConfirmActionDialog.qml
-        ├── PacnewRow.qml
-        ├── JournalSummaryCard.qml
-        └── CleanupItemRow.qml
+- [`care.qml`](../care.qml) is the Quickshell entry point, linked at `~/.config/quickshell/care.qml`.
+- [`care`](care) opens the single-instance window through IPC and installs `~/.local/share/applications/lucid.care.desktop`.
+- [`CareApp.qml`](CareApp.qml) manages requests, state, and idle shutdown. [`CareWindow.qml`](CareWindow.qml) hosts the pages in a native Lucid window.
+- [`cared.py`](cared.py) provides the Python JSON-lines backend. [`apps.py`](apps.py) handles the package inventory, history, and default app associations.
+- [`pages/`](pages/) contains the five pages and the Apps subtabs. [`components/`](components/) contains reusable controls and cards.
+- [`PLAN.md`](PLAN.md) records the development plan.
+
+The optional Hyprland rule `float-lucid-care` in `~/.config/hypr/modules/user.lua` can float and center the `lucid.care` window.
+
+## Tests
+
+```bash
+bash -n lucidcare/care
+python3 -m py_compile lucidcare/apps.py lucidcare/cared.py
+python3 -m unittest discover -s lucidcare/tests -v
 ```
-
-Integrasi tambahan:
-- Desktop entry: `~/.local/share/applications/lucid.care.desktop`
-- Hyprland rule: `float-lucid-care` (`float`, `1080x740`, `center`) di `~/.config/hypr/modules/user.lua`

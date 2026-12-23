@@ -148,7 +148,7 @@ Rectangle {
             icon: "delete"
             disabled: row.busy
             tintOverride: Theme.error
-            tooltip: "Hapus " + row.item.path
+            tooltip: "Remove " + row.item.path
             onClicked: row.deleteRequested(row.item)
         }
     }

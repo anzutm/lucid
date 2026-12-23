@@ -51,10 +51,10 @@ Item {
         if (!canDelete(members))
             return;
         pendingDelete = { config: app.btrfsConfig, members: members };
-        showDialog(members.length === 2 ? "Hapus kedua snapshot?" : "Hapus snapshot?",
-                   members.map(s => "#" + s.number + " · " + (s.date || "Tanggal tidak tersedia") +
-                       "\n" + (s.description || "(tanpa deskripsi)")).join("\n\n") +
-                   "\n\nPenghapusan ini permanen.", true);
+        showDialog(members.length === 2 ? "Remove both snapshots?" : "Remove snapshot?",
+                   members.map(s => "#" + s.number + " · " + (s.date || "Date unavailable") +
+                       "\n" + (s.description || "(no description)")).join("\n\n") +
+                   "\n\nThis removal is permanent.", true);
     }
 
     function confirmDelete() {
@@ -65,7 +65,7 @@ Item {
         const current = request.members.map(s => allSnaps.find(item =>
             item.number === s.number && item.date === s.date && item.description === s.description));
         if (current.some(s => !s) || !canDelete(current)) {
-            win.toast("Snapshot berubah atau terkunci. Segarkan daftar dan tinjau ulang.");
+            win.toast("The snapshot has changed or is locked. Refresh the list and review it again.");
             return;
         }
         const keys = Object.assign({}, unlocked);
@@ -74,8 +74,8 @@ Item {
         const args = { config: request.config, number: current[0].number };
         if (current.length === 2)
             args.post = current[1].number;
-        runOp("snapper_delete", args, current.length === 2 ? "Kedua snapshot dihapus" :
-              "Snapshot #" + args.number + " dihapus");
+        runOp("snapper_delete", args, current.length === 2 ? "Both snapshots removed" :
+              "Snapshot #" + args.number + " removed");
     }
 
     function showDialog(title, message, danger) {
@@ -86,32 +86,32 @@ Item {
     }
 
     function showChanges(members) {
-        const title = "Perubahan #" + members[0].number + " → #" + members[1].number;
+        const title = "Changes #" + members[0].number + " → #" + members[1].number;
         app.btrfsBusy = true;
-        showDialog(title, "Membaca daftar perubahan…", false);
+        showDialog(title, "Reading changes…", false);
         app.call("snapper_changes", { config: app.btrfsConfig, pre: members[0].number, post: members[1].number }, res => {
             app.btrfsBusy = false;
             if (!snapshotDialog.opened || snapshotDialog.title !== title)
                 return;
             snapshotDialog.message = res && res.ok
                 ? (res.count ? res.lines.join("\n") + (res.count > res.lines.length
-                    ? "\n\nMenampilkan " + res.lines.length + " dari " + res.count + " perubahan." : "") : "Tidak ada file yang berubah.")
-                : (res && res.detail || "Daftar perubahan tidak dapat dibaca.");
+                    ? "\n\nShowing " + res.lines.length + " of " + res.count + " changes." : "") : "No files changed.")
+                : (res && res.detail || "Could not read the list of changes.");
         });
     }
 
     function syncLimine() {
         if (app.btrfsBusy)
             return;
-        syncState = "Sinkronisasi berlangsung…";
+        syncState = "Syncing…";
         app.btrfsBusy = true;
         app.call("limine_sync", { config: app.btrfsConfig }, res => {
             app.btrfsBusy = false;
             if (res && res.ok) {
                 manualSyncTime = Date.now() / 1000;
-                syncState = "Sinkronisasi berhasil";
+                syncState = "Sync succeeded";
             } else {
-                syncState = "Sinkronisasi gagal";
+                syncState = "Sync failed";
                 win.toast(res && (res.detail || res.error) || syncState);
             }
         });
@@ -144,7 +144,7 @@ Item {
             if (res && res.ok) {
                 page.win.toast(typeof okMsg === "function" ? okMsg(res) : okMsg);
             } else {
-                const detail = (res && (res.detail || res.error)) || "Operasi gagal";
+                const detail = (res && (res.detail || res.error)) || "Operation failed";
                 page.win.toast(detail);
             }
         });
@@ -230,7 +230,7 @@ Item {
                                     anchors.verticalCenter: parent.verticalCenter
                                     role: "titleSmall"
                                     weight: 620
-                                    text: "Kapasitas & Alokasi Btrfs (/)"
+                                    text: "Btrfs capacity and allocation (/)"
                                 }
                             }
 
@@ -261,7 +261,7 @@ Item {
                                 role: "bodySmall"
                                 color: Theme.subtext
                                 tabular: true
-                                text: alloc ? ("/ " + page.fmtGiB(alloc.totalBytes) + " • sisa " + page.fmtGiB(alloc.freeBytes)) : "Membaca btrfs df..."
+                                text: alloc ? ("/ " + page.fmtGiB(alloc.totalBytes) + " · free " + page.fmtGiB(alloc.freeBytes)) : "Reading Btrfs usage…"
                             }
                         }
 
@@ -275,7 +275,7 @@ Item {
                         }
 
                         Button {
-                            text: "Rincian alokasi"
+                            text: "Allocation details"
                             icon: page.allocationOpen ? "expand_less" : "expand_more"
                             size: "xs"
                             variant: "outlined"
@@ -360,7 +360,7 @@ Item {
                                     anchors.verticalCenter: parent.verticalCenter
                                     role: "titleSmall"
                                     weight: 620
-                                    text: "Otomatisasi Snapper & Limine"
+                                    text: "Snapper and Limine automation"
                                 }
                             }
 
@@ -371,7 +371,7 @@ Item {
                                 variant: "tonal"
                                 size: "xs"
                                 icon: "sync"
-                                text: "Sinkronkan Limine"
+                                text: "Sync Limine"
                                 disabled: page.app.btrfsBusy
                                 onClicked: page.syncLimine()
                                 activeFocusOnTab: !disabled
@@ -386,8 +386,8 @@ Item {
                             role: "bodySmall"
                             color: Theme.subtext
                             text: (page.syncState ? page.syncState + " · " : "") +
-                                  (page.lastSyncTime ? "Terakhir: " + Qt.formatDateTime(new Date(page.lastSyncTime * 1000), "dd MMM yyyy HH:mm") :
-                                   "Waktu sinkron terakhir tidak tersedia")
+                                  (page.lastSyncTime ? "Last synced: " + Qt.formatDateTime(new Date(page.lastSyncTime * 1000), "yyyy-MM-dd HH:mm") :
+                                   "Last sync time unavailable")
                         }
                         Flow {
                             width: parent.width
@@ -395,10 +395,10 @@ Item {
 
                             Repeater {
                                 model: svcs ? [
-                                    { label: "limine-snapper-sync", help: "Memperbarui entri snapshot di menu boot Limine.", info: svcs.limineSync },
-                                    { label: "snapper-timeline", help: "Membuat snapshot secara berkala.", info: svcs.timeline },
-                                    { label: "snapper-cleanup", help: "Membersihkan snapshot sesuai aturan retensi Snapper.", info: svcs.cleanup },
-                                    { label: "snapper-boot", help: "Membuat snapshot root saat sistem dinyalakan.", info: svcs.boot }
+                                    { label: "limine-snapper-sync", help: "Updates snapshot entries in the Limine boot menu.", info: svcs.limineSync },
+                                    { label: "snapper-timeline", help: "Creates snapshots on a schedule.", info: svcs.timeline },
+                                    { label: "snapper-cleanup", help: "Removes snapshots according to Snapper retention rules.", info: svcs.cleanup },
+                                    { label: "snapper-boot", help: "Creates a root snapshot at boot.", info: svcs.boot }
                                 ] : []
 
                                 Rectangle {
@@ -429,7 +429,7 @@ Item {
                                             anchors.verticalCenter: parent.verticalCenter
                                             role: "labelMedium"
                                             color: parent.parent.ok ? Theme.text : Theme.subtext
-                                            text: modelData.label + ": " + (modelData.info ? (parent.parent.ok ? "aktif" : "nonaktif") : "tidak tersedia")
+                                            text: modelData.label + ": " + (modelData.info ? (parent.parent.ok ? "active" : "inactive") : "unavailable")
                                         }
                                     }
                                 }
@@ -441,7 +441,7 @@ Item {
                             role: "bodySmall"
                             color: Theme.subtext
                             wrapMode: Text.WordWrap
-                            text: "Setiap snapshot baru pada konfigurasi root akan otomatis ikut terdaftar di menu boot Limine saat limine-snapper-sync aktif."
+                            text: "New snapshots from the root configuration are added to the Limine boot menu when limine-snapper-sync is active."
                         }
                     }
                 }
@@ -467,7 +467,7 @@ Item {
                     spacing: Theme.dp(10)
 
                     Button {
-                        text: "Subvolume Btrfs (" + page.subvols.length + ")"
+                        text: "Btrfs subvolumes (" + page.subvols.length + ")"
                         icon: page.subvolumesOpen ? "expand_less" : "expand_more"
                         variant: "outlined"
                         size: "s"
@@ -565,7 +565,7 @@ Item {
                                 LText {
                                     role: "titleMedium"
                                     weight: 620
-                                    text: "Snapshot Snapper (" + (page.app.btrfsConfig || "root") + ")"
+                                    text: "Snapper snapshots (" + (page.app.btrfsConfig || "root") + ")"
                                 }
 
                                 LText {
@@ -573,8 +573,8 @@ Item {
                                     color: Theme.subtext
                                     tabular: true
                                     text: page.allSnaps.length > 0
-                                          ? (page.allSnaps.length + " snapshot tersedia • diurutkan terbaru")
-                                          : (b && b.needsAuth ? "Perlu izin baca /.snapshots" : "Belum ada snapshot")
+                                          ? (page.allSnaps.length + " snapshots · newest first")
+                                          : (b && b.needsAuth ? "Read access to /.snapshots is required" : "No snapshots yet")
                                 }
                             }
                         }
@@ -597,9 +597,9 @@ Item {
                                 variant: "outlined"
                                 size: "s"
                                 icon: "refresh"
-                                text: "Muat Ulang (pkexec)"
+                                text: "Reload as administrator"
                                 disabled: page.app.btrfsBusy
-                                onClicked: page.runOp("snapper_list_auth", { config: page.app.btrfsConfig }, (r) => "Berhasil memuat " + r.count + " snapshot")
+                                onClicked: page.runOp("snapper_list_auth", { config: page.app.btrfsConfig }, (r) => "Loaded " + r.count + " snapshot")
                             }
 
                             Button {
@@ -607,7 +607,7 @@ Item {
                                 variant: "filled"
                                 size: "s"
                                 icon: "add"
-                                text: "Snapshot Baru"
+                                text: "New snapshot"
                                 disabled: page.app.btrfsBusy || !(b && b.hasSnapper)
                                 activeFocusOnTab: !disabled
                                 Keys.onReturnPressed: clicked()
@@ -651,8 +651,8 @@ Item {
                                     role: "titleSmall"
                                     weight: 600
                                     text: page.allSnaps.length === 0
-                                          ? "Daftar snapshot memerlukan izin baca Snapper"
-                                          : "Tip: Aktifkan baca otomatis tanpa password"
+                                          ? "Snapper read access is required to list snapshots"
+                                          : "Enable password-free read access"
                                 }
                             }
 
@@ -661,7 +661,7 @@ Item {
                                 role: "bodySmall"
                                 color: Theme.subtext
                                 wrapMode: Text.WordWrap
-                                text: "Secara default CachyOS membatasi direktori /.snapshots hanya untuk root. Kamu bisa memuat daftar sekali lewat pkexec, atau izinkan grup wheel (ALLOW_GROUPS=wheel SYNC_ACL=yes) sekali saja agar LucidCare bisa menampilkan snapshot secara instan setiap saat."
+                                text: "CachyOS restricts /.snapshots to root by default. Load the list once as administrator or grant read access to the wheel group (ALLOW_GROUPS=wheel SYNC_ACL=yes) so LucidCare can load it automatically."
                             }
 
                             Flow {
@@ -673,18 +673,18 @@ Item {
                                     variant: "tonal"
                                     size: "s"
                                     icon: "key"
-                                    text: "Muat Snapshot (pkexec)"
+                                    text: "Load snapshots as administrator"
                                     disabled: page.app.btrfsBusy
-                                    onClicked: page.runOp("snapper_list_auth", { config: page.app.btrfsConfig }, (r) => "Berhasil memuat " + r.count + " snapshot")
+                                    onClicked: page.runOp("snapper_list_auth", { config: page.app.btrfsConfig }, (r) => "Loaded " + r.count + " snapshot")
                                 }
 
                                 Button {
                                     variant: "filled"
                                     size: "s"
                                     icon: "lock_open"
-                                    text: "Izinkan Akses Tanpa Password (1x)"
+                                    text: "Grant password-free read access"
                                     disabled: page.app.btrfsBusy
-                                    onClicked: page.runOp("snapper_grant_access", { config: page.app.btrfsConfig }, "Akses baca Snapper untuk grup wheel berhasil diaktifkan!")
+                                    onClicked: page.runOp("snapper_grant_access", { config: page.app.btrfsConfig }, "Snapper read access granted to the wheel group.")
                                 }
                             }
                         }
@@ -695,7 +695,7 @@ Item {
                         visible: page.allSnaps.length > 0
                         width: parent.width
                         variant: "search"
-                        placeholder: "Cari nomor, tanggal, deskripsi, atau perintah…"
+                        placeholder: "Search by number, date, description, or command…"
                         text: page.searchQuery
                         onTextChanged: page.searchQuery = text
                     }
@@ -720,12 +720,12 @@ Item {
                                     page.menuMembers = members;
                                     const options = [];
                                     if (members.length === 2 && !page.app.btrfsBusy)
-                                        options.push({ key: "changes", label: "Lihat perubahan" });
+                                        options.push({ key: "changes", label: "View changes" });
                                     if (members.some(s => s.important && !page.unlocked[s.number] && !s.active && !s.default))
-                                        options.push({ key: "unlock", label: "Buka kunci hapus" });
+                                        options.push({ key: "unlock", label: "Unlock removal" });
                                     if (page.canDelete(members))
-                                        options.push({ key: "delete", label: members.length === 2 ? "Hapus keduanya" : "Hapus snapshot", danger: true });
-                                    options.push({ key: "recover", label: "Cara memulihkan" });
+                                        options.push({ key: "delete", label: members.length === 2 ? "Remove both" : "Remove snapshot", danger: true });
+                                    options.push({ key: "recover", label: "How to restore" });
                                     snapshotMenu.showAt(anchor, options);
                                 }
                             }
@@ -737,7 +737,7 @@ Item {
                         visible: page.allSnaps.length > 0 && page.filteredSnaps.length === 0
                         role: "bodyMedium"
                         color: Theme.subtext
-                        text: "Tidak ada snapshot yang cocok dengan \"" + page.searchQuery + "\"."
+                        text: "No snapshots match \"" + page.searchQuery + "\"."
                     }
                 }
             }
@@ -753,7 +753,7 @@ Item {
             page.runOp(
                 "snapper_create",
                 { config: page.app.btrfsConfig, description: desc, cleanup: cleanup },
-                (r) => "Snapshot #" + (r.number || "?") + " berhasil dibuat!"
+                (r) => "Snapshot #" + (r.number || "?") + " created"
             );
         }
     }
@@ -768,15 +768,15 @@ Item {
                 const keys = Object.assign({}, page.unlocked);
                 members.filter(s => s.important && !s.active && !s.default).forEach(s => keys[s.number] = true);
                 page.unlocked = keys;
-                page.win.toast("Kunci hapus dibuka untuk snapshot ini.");
+                page.win.toast("Removal unlocked for this snapshot.");
             } else if (key === "changes") {
                 page.showChanges(members);
             } else if (key === "recover") {
-                page.showDialog("Cara memulihkan",
-                    "1. Jika entri belum muncul, sinkronkan Limine.\n" +
-                    "2. Nyalakan ulang komputer dan buka daftar snapshot di menu boot Limine.\n" +
-                    "3. Pilih nomor atau tanggal snapshot yang ingin Anda periksa, lalu tekan Enter.\n\n" +
-                    "Boot ke snapshot untuk memeriksa sistem atau menyalin file. Untuk kembali, pilih entri sistem biasa pada boot berikutnya.",
+                page.showDialog("How to restore",
+                    "1. If the entry is missing, sync Limine.\n" +
+                    "2. Restart the computer and open the snapshot list in the Limine boot menu.\n" +
+                    "3. Select the snapshot by number or date and press Enter.\n\n" +
+                    "Boot into a snapshot to inspect the system or copy files. Select your regular system entry the next time you boot to return.",
                     false);
             }
         }
@@ -827,7 +827,7 @@ Item {
                 spacing: Theme.dp(8)
                 Button {
                     id: closeButton
-                    text: snapshotDialog.danger ? "Batal" : "Tutup"
+                    text: snapshotDialog.danger ? "Cancel" : "Close"
                     variant: "outlined"
                     activeFocusOnTab: true
                     onClicked: snapshotDialog.close()
@@ -836,7 +836,7 @@ Item {
                 }
                 Button {
                     visible: snapshotDialog.danger
-                    text: page.pendingDelete && page.pendingDelete.members.length === 2 ? "Hapus keduanya" : "Hapus permanen"
+                    text: page.pendingDelete && page.pendingDelete.members.length === 2 ? "Remove both" : "Remove permanently"
                     icon: "delete"
                     danger: true
                     activeFocusOnTab: visible

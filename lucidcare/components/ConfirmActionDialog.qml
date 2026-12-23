@@ -7,9 +7,9 @@ FocusScope {
     id: dlg
 
     property bool open: false
-    property string title: "Konfirmasi"
+    property string title: "Confirm"
     property string message: ""
-    property string confirmText: "Lanjutkan"
+    property string confirmText: "Continue"
     property string confirmIcon: "check_circle"
     property bool danger: false
 
@@ -22,9 +22,9 @@ FocusScope {
 
     function show(opts) {
         if (opts) {
-            dlg.title = opts.title || "Konfirmasi";
+            dlg.title = opts.title || "Confirm";
             dlg.message = opts.message || "";
-            dlg.confirmText = opts.confirmText || "Lanjutkan";
+            dlg.confirmText = opts.confirmText || "Continue";
             dlg.confirmIcon = opts.confirmIcon || "check_circle";
             dlg.danger = !!opts.danger;
         }
@@ -127,7 +127,7 @@ FocusScope {
                     Keys.onSpacePressed: clicked()
                     variant: "text"
                     size: "s"
-                    text: "Batal"
+                    text: "Cancel"
                     onClicked: dlg.hide()
                 }
 

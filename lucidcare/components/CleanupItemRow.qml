@@ -93,7 +93,7 @@ Rectangle {
                     wrapMode: Text.WordWrap
                     role: "bodySmall"
                     color: Theme.subtext
-                    text: "Total terpakai: " + Format.size(row.item.bytes) +
+                    text: "Total used: " + Format.size(row.item.bytes) +
                           (typeof row.item.count === "number" ? " · " + row.item.count + " target" : "")
                 }
                 LText {
@@ -107,7 +107,7 @@ Rectangle {
                     visible: !!row.item.needsRoot
                     kind: "assist"
                     icon: "lock"
-                    text: "Perlu kata sandi admin"
+                    text: "Administrator password required"
                 }
             }
 
@@ -124,7 +124,7 @@ Rectangle {
 
         Button {
             visible: row.details.length > 0
-            text: row.expanded ? "Lipat rincian" : "Lihat rincian"
+            text: row.expanded ? "Hide details" : "Show details"
             icon: row.expanded ? "expand_less" : "expand_more"
             variant: "outlined"
             size: "xs"

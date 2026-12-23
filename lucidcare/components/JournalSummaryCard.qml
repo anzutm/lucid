@@ -49,12 +49,12 @@ Rectangle {
             }
             Column {
                 spacing: Theme.dp(3)
-                LText { role: "titleMedium"; text: "Kesalahan saat boot" }
+                LText { role: "titleMedium"; text: "Boot errors" }
                 LText {
                     role: "bodySmall"
                     color: Theme.subtext
-                    text: !journal || journal.available === false ? "Log tidak tersedia" :
-                          (journal.limitReached ? "1200+" : journal.total) + " entri · " + journal.uniqueCount + " pola unik"
+                    text: !journal || journal.available === false ? "Logs unavailable" :
+                          (journal.limitReached ? "1200+" : journal.total) + " entries · " + journal.uniqueCount + " unique patterns"
                 }
             }
         }
@@ -66,7 +66,7 @@ Rectangle {
                 checked: card.hideAcpiNoise
                 activeFocusOnTab: true
                 Accessible.role: Accessible.CheckBox
-                Accessible.name: "Sembunyikan pola ACPI"
+                Accessible.name: "Hide ACPI patterns"
                 Accessible.checked: checked
                 onToggled: value => {
                     card.hideAcpiNoise = value;
@@ -78,7 +78,7 @@ Rectangle {
             LText {
                 anchors.verticalCenter: parent.verticalCenter
                 role: "bodyMedium"
-                text: card.acpiGroupCount + (card.hideAcpiNoise ? " pola ACPI disembunyikan" : " pola ACPI ditampilkan")
+                text: card.acpiGroupCount + (card.hideAcpiNoise ? " ACPI patterns hidden" : " ACPI patterns shown")
             }
         }
 
@@ -86,7 +86,7 @@ Rectangle {
             visible: !!journal && journal.available !== false && card.visibleGroups.length === 0
             role: "bodyMedium"
             color: Theme.subtext
-            text: card.allGroups.length ? "Tidak ada pola lain dalam hasil ini." : "Tidak ada kesalahan boot yang tercatat."
+            text: card.allGroups.length ? "No other patterns in these results." : "No boot errors recorded."
         }
 
         Column {
@@ -138,7 +138,7 @@ Rectangle {
                                 role: "labelSmall"
                                 tabular: true
                                 color: Theme.subtext
-                                text: modelData.lastSeen ? ("terakhir " + modelData.lastSeen) : ""
+                                text: modelData.lastSeen ? ("last seen " + modelData.lastSeen) : ""
                             }
                         }
 
@@ -177,7 +177,7 @@ Rectangle {
         }
         Button {
             visible: card.groupLimit < card.visibleGroups.length
-            text: "Tampilkan lebih banyak (" + card.groupLimit + "/" + card.visibleGroups.length + ")"
+            text: "Show more (" + card.groupLimit + "/" + card.visibleGroups.length + ")"
             variant: "outlined"
             size: "xs"
             activeFocusOnTab: visible

@@ -102,7 +102,7 @@ def architecture_warning(path: Path) -> str:
     expected = {"x86_64": 62, "aarch64": 183}.get(host)
     actual = {62: "x86_64", 183: "AArch64"}.get(machine, "")
     if expected and actual and machine != expected:
-        return f"Binari {actual} di komputer {host}. Aplikasi mungkin tidak bisa dijalankan."
+        return f"This {actual} binary may not run on your {host} computer."
     return ""
 
 
@@ -156,9 +156,9 @@ def manual_apps(paths: dict[str, dict[str, str]], known: list[dict[str, Any]]) -
         except OSError:
             continue
         created = launcher_created_at(desktop)
-        size_label = f"{size / 1024 ** 2:.1f} MiB berkas" if size >= 1024 ** 2 else f"{size / 1024:.0f} KiB berkas"
+        size_label = f"{size / 1024 ** 2:.1f} MiB" if size >= 1024 ** 2 else f"{size / 1024:.0f} KiB"
         result.append({"id": desktop.stem, "name": entry["name"], "version": "",
-                       "source": "Manual", "scope": "user", "origin": "Launcher lokal",
+                       "source": "Manual", "scope": "user", "origin": "Local launcher",
                        "size": size_label, "sizeBytes": size,
                        "description": entry.get("description", ""), "installDate": "",
                        "installedAt": created, "launcherCreatedAt": created,
@@ -284,8 +284,8 @@ def overview() -> dict[str, Any]:
 def pacman_removal_error(output: str, item_id: str) -> str:
     blockers = re.findall(r"removing \S+ breaks dependency '[^']+' required by (\S+)", output)
     if blockers:
-        return f"{item_id} diperlukan oleh {', '.join(dict.fromkeys(blockers))}. Penghapusan dibatalkan."
-    return output.strip() or "Gagal memeriksa daftar penghapusan."
+        return f"{item_id} is required by {', '.join(dict.fromkeys(blockers))}. Removal canceled."
+    return output.strip() or "Could not check what would be removed."
 
 
 def manual_uninstall_targets(current: dict[str, Any], items: list[dict[str, Any]]) -> list[Path]:
@@ -345,17 +345,17 @@ def uninstall_preview(item_id: str, source: str, scope: str) -> dict[str, Any]:
     current = next((p for p in items if p["id"] == item_id and
                     p["source"] == source and p["scope"] == scope), None)
     if current is None or source not in ("Repo", "AUR/Foreign", "Flatpak", "Manual"):
-        return {"ok": False, "detail": "Aplikasi tidak ditemukan lagi. Segarkan daftar."}
+        return {"ok": False, "detail": "The application is no longer available. Refresh the list."}
     if source == "Manual":
         files = manual_uninstall_targets(current, items)
         if not files:
-            return {"ok": False, "detail": "Berkas instalasi manual tidak aman untuk dihapus otomatis."}
+            return {"ok": False, "detail": "This manual installation cannot be removed safely by LucidCare."}
         targets = [str(path) for path in files]
         try:
             stats = [(path.stat().st_ino, path.stat().st_size, path.stat().st_mtime_ns)
                      for path in files]
         except OSError:
-            return {"ok": False, "detail": "Berkas instalasi berubah. Segarkan daftar."}
+            return {"ok": False, "detail": "Installation files have changed. Refresh the list."}
         identity = [item_id, source, scope, targets, stats]
     elif source == "Flatpak":
         targets = [item_id + " (" + scope + ")"]
@@ -370,7 +370,7 @@ def uninstall_preview(item_id: str, source: str, scope: str) -> dict[str, Any]:
             return {"ok": False, "detail": pacman_removal_error(result.stdout + result.stderr, item_id)}
         targets = result.stdout.splitlines()
     if not targets:
-        return {"ok": False, "detail": "Daftar penghapusan kosong. Segarkan aplikasi."}
+        return {"ok": False, "detail": "Nothing is scheduled for removal. Refresh the list."}
     if source != "Manual":
         identity = [item_id, source, scope, current["version"], targets]
     token = hashlib.sha256(json.dumps(identity, ensure_ascii=False).encode()).hexdigest()
@@ -382,7 +382,7 @@ def uninstall(item_id: str, source: str, scope: str, token: str) -> dict[str, An
     if not preview.get("ok"):
         return preview
     if token != preview["token"]:
-        return {"ok": False, "detail": "Daftar berkas berubah. Tinjau ulang sebelum menghapus."}
+        return {"ok": False, "detail": "The file list has changed. Review it before removing anything."}
     if source == "Manual":
         moved = []
         for path in preview["targets"]:
@@ -393,7 +393,7 @@ def uninstall(item_id: str, source: str, scope: str, token: str) -> dict[str, An
                 return {"ok": False, "detail": str(exc), "changed": bool(moved)}
             if result.returncode != 0:
                 return {"ok": False, "detail": result.stderr.strip() or
-                        "Gagal memindahkan berkas ke Trash.", "changed": bool(moved)}
+                        "Could not move files to Trash.", "changed": bool(moved)}
             moved.append(path)
         return {"ok": True, "removed": moved}
     if source == "Flatpak":
@@ -410,33 +410,33 @@ def uninstall(item_id: str, source: str, scope: str, token: str) -> dict[str, An
         return {"ok": False, "detail": str(exc)}
     if result.returncode != 0:
         detail = (result.stderr or result.stdout).strip().splitlines()
-        return {"ok": False, "detail": detail[-1] if detail else "Autentikasi dibatalkan atau penghapusan gagal."}
+        return {"ok": False, "detail": detail[-1] if detail else "Authentication was canceled or removal failed."}
     return {"ok": True, "removed": preview["targets"]}
 
 
 # Use separate MIME types even when they look similar in the UI. Selecting an
 # MP4 handler must not silently change MKV, or HTTPS change HTTP.
 DEFAULT_TYPES = (
-    ("video/mp4", "Video MP4", ".mp4"),
-    ("video/x-matroska", "Video Matroska", ".mkv"),
-    ("video/webm", "Video WebM", ".webm"),
-    ("audio/mpeg", "Audio MP3", ".mp3"),
-    ("audio/flac", "Audio FLAC", ".flac"),
-    ("audio/x-wav", "Audio WAV", ".wav"),
-    ("image/jpeg", "Gambar JPEG", ".jpg, .jpeg"),
-    ("image/png", "Gambar PNG", ".png"),
-    ("image/webp", "Gambar WebP", ".webp"),
-    ("image/svg+xml", "Gambar SVG", ".svg"),
-    ("application/pdf", "Dokumen PDF", ".pdf"),
-    ("text/plain", "Teks biasa", ".txt"),
-    ("application/zip", "Arsip ZIP", ".zip"),
-    ("application/vnd.rar", "Arsip RAR", ".rar"),
-    ("application/x-7z-compressed", "Arsip 7z", ".7z"),
-    ("application/gzip", "Arsip gzip", ".gz"),
-    ("text/html", "Berkas HTML", ".html"),
-    ("x-scheme-handler/http", "Tautan HTTP", "http://"),
-    ("x-scheme-handler/https", "Tautan HTTPS", "https://"),
-    ("x-scheme-handler/mailto", "Tautan email", "mailto:"),
+    ("video/mp4", "MP4 video", ".mp4"),
+    ("video/x-matroska", "Matroska video", ".mkv"),
+    ("video/webm", "WebM video", ".webm"),
+    ("audio/mpeg", "MP3 audio", ".mp3"),
+    ("audio/flac", "FLAC audio", ".flac"),
+    ("audio/x-wav", "WAV audio", ".wav"),
+    ("image/jpeg", "JPEG image", ".jpg, .jpeg"),
+    ("image/png", "PNG image", ".png"),
+    ("image/webp", "WebP image", ".webp"),
+    ("image/svg+xml", "SVG image", ".svg"),
+    ("application/pdf", "PDF document", ".pdf"),
+    ("text/plain", "Plain text", ".txt"),
+    ("application/zip", "ZIP archive", ".zip"),
+    ("application/vnd.rar", "RAR archive", ".rar"),
+    ("application/x-7z-compressed", "7z archive", ".7z"),
+    ("application/gzip", "gzip archive", ".gz"),
+    ("text/html", "HTML file", ".html"),
+    ("x-scheme-handler/http", "HTTP links", "http://"),
+    ("x-scheme-handler/https", "HTTPS links", "https://"),
+    ("x-scheme-handler/mailto", "Email links", "mailto:"),
     ("inode/directory", "Folder", ""),
 )
 DEFAULT_MIMES = {row[0] for row in DEFAULT_TYPES}
@@ -453,7 +453,7 @@ def gio_mime(mime: str, desktop_id: str = "") -> subprocess.CompletedProcess[str
 def mime_handlers(mime: str) -> tuple[str, list[str]]:
     result = gio_mime(mime)
     if result.returncode != 0:
-        raise RuntimeError(result.stderr.strip() or f"Gagal membaca {mime}")
+        raise RuntimeError(result.stderr.strip() or f"Could not read associations for {mime}")
     active = ""
     candidates: list[str] = []
     for line in result.stdout.splitlines():
@@ -485,21 +485,21 @@ def default_apps() -> dict[str, Any]:
 
 def set_default_app(mime: str, desktop_id: str, previous: str) -> dict[str, Any]:
     if mime not in DEFAULT_MIMES:
-        return {"ok": False, "detail": "Jenis berkas tidak didukung"}
+        return {"ok": False, "detail": "File type not supported"}
     try:
         active, candidates = mime_handlers(mime)
         if desktop_id not in candidates:
-            return {"ok": False, "detail": "Aplikasi tidak terdaftar untuk jenis berkas ini"}
+            return {"ok": False, "detail": "This application is not registered for this file type"}
         if active == desktop_id:
             return {"ok": True, "active": active}
         if active != previous:
-            return {"ok": False, "detail": "Aplikasi bawaan berubah. Segarkan daftar dan tinjau ulang."}
+            return {"ok": False, "detail": "The default app has changed. Refresh the list and review your selection."}
         result = gio_mime(mime, desktop_id)
         if result.returncode != 0:
-            return {"ok": False, "detail": result.stderr.strip() or "Gagal menyimpan aplikasi bawaan"}
+            return {"ok": False, "detail": result.stderr.strip() or "Could not save the default app"}
         verified, _ = mime_handlers(mime)
         if verified != desktop_id:
-            return {"ok": False, "detail": "Desktop masih memilih aplikasi lain untuk jenis berkas ini"}
+            return {"ok": False, "detail": "The desktop still uses another app for this file type"}
         return {"ok": True, "active": verified}
     except (OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
         return {"ok": False, "detail": str(exc)}
@@ -536,27 +536,27 @@ class DefaultAppChanges:
     def apply(self, changes: Any, desktop_id: str) -> dict[str, Any]:
         with self.lock:
             if not isinstance(changes, list) or not changes or len(changes) > len(DEFAULT_TYPES):
-                return {"ok": False, "detail": "Tidak ada jenis berkas untuk diubah"}
+                return {"ok": False, "detail": "No file types to change"}
             types = {}
             for item in changes:
                 if not isinstance(item, dict) or not isinstance(item.get("mime"), str):
-                    return {"ok": False, "detail": "Daftar jenis berkas tidak valid"}
+                    return {"ok": False, "detail": "Invalid list of file types"}
                 mime = item["mime"]
                 previous = item.get("previous")
                 if mime not in DEFAULT_MIMES or mime in types or not isinstance(previous, str):
-                    return {"ok": False, "detail": "Daftar jenis berkas tidak valid"}
+                    return {"ok": False, "detail": "Invalid list of file types"}
                 types[mime] = previous
 
             path = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "mimeapps.list"
             if path.is_symlink():
-                return {"ok": False, "detail": "Berkas asosiasi pengguna berupa tautan dan tidak dapat diurungkan dengan aman."}
+                return {"ok": False, "detail": "The user association file is a symbolic link, so changes cannot be undone safely."}
             try:
                 skipped = []
                 wanted = {}
                 for mime, previous in types.items():
                     active, candidates = mime_handlers(mime)
                     if active != previous:
-                        return {"ok": False, "detail": "Aplikasi bawaan berubah. Segarkan dan tinjau ulang."}
+                        return {"ok": False, "detail": "The default app has changed. Refresh the list and review your selection."}
                     if desktop_id not in candidates:
                         skipped.append(mime)
                     elif active != desktop_id:
@@ -580,11 +580,11 @@ class DefaultAppChanges:
     def undo(self, token: str) -> dict[str, Any]:
         with self.lock:
             if self.undo_record is None or self.undo_record[0] != token:
-                return {"ok": False, "detail": "Perubahan ini sudah tidak bisa diurungkan"}
+                return {"ok": False, "detail": "This change can no longer be undone"}
             _, path, before, after = self.undo_record
             try:
                 if path.is_symlink() or self.read(path) != after:
-                    return {"ok": False, "detail": "Asosiasi berubah sejak terakhir disimpan. Pengurungan dibatalkan."}
+                    return {"ok": False, "detail": "Associations have changed since they were saved. Undo canceled."}
                 self.restore(path, before)
                 self.undo_record = None
                 return {"ok": True}

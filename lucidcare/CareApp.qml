@@ -171,7 +171,7 @@ Scope {
             app.refreshSystem();
         else if (page === "cleaner")
             app.refreshCleaner();
-        // AppsPage routes refresh to its current Terpasang/Riwayat/Startup view.
+        // AppsPage routes refresh to its active subtab.
     }
 
     Component.onCompleted: {

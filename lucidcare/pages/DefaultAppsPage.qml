@@ -27,27 +27,27 @@ Item {
     property var choices: []
 
     readonly property string search: query.trim().toLowerCase()
-    readonly property var groups: ["Web & email", "Dokumen", "Gambar", "Video", "Audio", "Lainnya"]
+    readonly property var groups: ["Web & email", "Documents", "Images", "Video", "Audio", "Other"]
         .map(label => {
             const all = entries.filter(it => groupFor(it.mime) === label);
             const shown = all.filter(it => !search ||
                 [label, it.label, it.mime, it.extensions, handlerName(it)].join(" ").toLowerCase().includes(search));
             const ids = new Set(all.map(it => it.active));
             return { label: label, all: all, shown: shown,
-                     summary: ids.size > 1 ? "Beragam" : all.length ? handlerName(all[0]) : "" };
+                     summary: ids.size > 1 ? "Mixed" : all.length ? handlerName(all[0]) : "" };
         }).filter(group => group.shown.length)
 
     function groupFor(mime) {
         if (mime.startsWith("x-scheme-handler/") || mime === "text/html") return "Web & email";
-        if (mime === "application/pdf" || mime.startsWith("text/")) return "Dokumen";
-        if (mime.startsWith("image/")) return "Gambar";
+        if (mime === "application/pdf" || mime.startsWith("text/")) return "Documents";
+        if (mime.startsWith("image/")) return "Images";
         if (mime.startsWith("video/")) return "Video";
         if (mime.startsWith("audio/")) return "Audio";
-        return "Lainnya";
+        return "Other";
     }
 
     function handler(entry) { return entry.choices.find(it => it.id === entry.active); }
-    function handlerName(entry) { return handler(entry)?.name || entry.active || "Belum ditetapkan"; }
+    function handlerName(entry) { return handler(entry)?.name || entry.active || "No default selected"; }
     function supported(entry, id) { return entry.choices.some(it => it.id === id); }
 
     function refresh() {
@@ -55,7 +55,7 @@ Item {
         busy = true;
         app.call("apps_defaults", {}, res => {
             busy = false;
-            loadError = res?.ok ? "" : res?.detail || "Gagal membaca aplikasi bawaan";
+            loadError = res?.ok ? "" : res?.detail || "Could not load default apps";
             if (res?.ok) entries = res.items || [];
         });
     }
@@ -83,14 +83,14 @@ Item {
             changing = false;
             noticeError = !res?.ok;
             if (!res?.ok) {
-                notice = res?.detail || "Aplikasi bawaan gagal disimpan";
+                notice = res?.detail || "Could not save the default app";
             } else {
                 const changed = res.changed || [];
                 const skipped = targets.filter(it => (res.skipped || []).includes(it.mime)).map(it => it.label);
                 entries = entries.map(it => changed.includes(it.mime) ? Object.assign({}, it, {active: desktop}) : it);
                 if (res.token) undoToken = res.token;
-                notice = (changed.length ? changed.length + " jenis diperbarui." : "Tidak ada perubahan.") +
-                         (skipped.length ? " Dilewati: " + skipped.join(", ") + "." : "");
+                notice = (changed.length ? changed.length + " types updated." : "No changes.") +
+                         (skipped.length ? " Skipped: " + skipped.join(", ") + "." : "");
             }
             refresh();
         });
@@ -102,7 +102,7 @@ Item {
         app.call("apps_undo_defaults", {token: undoToken}, res => {
             changing = false;
             noticeError = !res?.ok;
-            notice = res?.ok ? "Aplikasi bawaan sebelumnya dipulihkan." : res?.detail || "Gagal mengurungkan perubahan";
+            notice = res?.ok ? "Previous defaults restored." : res?.detail || "Could not undo the change";
             if (res?.ok) undoToken = "";
             refresh();
         });
@@ -143,7 +143,7 @@ Item {
         TextField {
             width: parent.width
             variant: "search"
-            placeholder: "Cari format atau nama aplikasi…"
+            placeholder: "Search by file type or app name…"
             onTextChanged: page.query = text
         }
 
@@ -174,7 +174,7 @@ Item {
             Button {
                 id: undoButton
                 visible: !!page.undoToken
-                text: "Urungkan"
+                text: "Undo"
                 icon: "undo"
                 size: "xs"
                 variant: "outlined"
@@ -238,7 +238,7 @@ Item {
                                 Button {
                                     id: changeAll
                                     anchors.right: parent.right
-                                    text: "Ubah semua"
+                                    text: "Change all"
                                     size: "xs"
                                     variant: "outlined"
                                     disabled: page.busy || page.changing ||
@@ -295,7 +295,7 @@ Item {
                                         anchors.right: parent.right
                                         anchors.rightMargin: Theme.dp(8)
                                         anchors.verticalCenter: parent.verticalCenter
-                                        text: "Ubah"
+                                        text: "Change"
                                         size: "xs"
                                         variant: "outlined"
                                         disabled: page.busy || page.changing ||
@@ -320,7 +320,7 @@ Item {
                     visible: !page.busy && !page.loadError && !page.groups.length
                     role: "bodyMedium"
                     color: Theme.subtext
-                    text: "Tidak ada jenis berkas yang cocok"
+                    text: "No matching file types"
                 }
             }
         }
@@ -367,7 +367,7 @@ Item {
         header: LText {
             padding: Theme.dp(14)
             role: "titleMedium"
-            text: "Pilih aplikasi · " + page.selectionTitle
+            text: "Choose an app · " + page.selectionTitle
         }
 
         contentItem: Controls.ScrollView {
@@ -419,10 +419,10 @@ Item {
                                     visible: !!text
                                     role: "bodySmall"
                                     color: Theme.subtext
-                                    text: (radio.activeCount ? "Bawaan saat ini" +
-                                        (radio.activeCount < page.selection.length ? " untuk " + radio.activeCount + " jenis" : "") : "") +
+                                    text: (radio.activeCount ? "Current default" +
+                                        (radio.activeCount < page.selection.length ? " for " + radio.activeCount + " types" : "") : "") +
                                         (page.selection.length > 1 ? (radio.activeCount ? " · " : "") +
-                                        "Mendukung " + radio.coverage + "/" + page.selection.length : "")
+                                        "Supports " + radio.coverage + "/" + page.selection.length : "")
                                 }
                             }
                         }
@@ -443,13 +443,13 @@ Item {
                 wrapMode: Text.WordWrap
                 role: "bodySmall"
                 color: Theme.subtext
-                text: "Dilewati: " + skipped.join(", ")
+                text: "Skipped: " + skipped.join(", ")
             }
             Row {
                 spacing: Theme.dp(8)
                 Button {
                     id: cancelButton
-                    text: "Batal"
+                    text: "Cancel"
                     variant: "outlined"
                     activeFocusOnTab: true
                     onClicked: chooser.close()
@@ -457,7 +457,7 @@ Item {
                     Keys.onSpacePressed: clicked()
                 }
                 Button {
-                    text: "Terapkan"
+                    text: "Apply"
                     disabled: !page.selectedId || page.changing ||
                         !page.selection.some(it => it.active !== page.selectedId && page.supported(it, page.selectedId))
                     activeFocusOnTab: !disabled

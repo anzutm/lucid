@@ -22,7 +22,7 @@ Item {
             Prefs.startupApps = rollbackApps;
         rollbackApps = "";
         changedApps = "";
-        win.toast("Startup gagal disimpan. Periksa kembali posisi sakelar.");
+        win.toast("Could not save startup settings. Check the switch and try again.");
     }
 
     function refresh() { Startup.refresh(); }
@@ -90,7 +90,7 @@ Item {
         }
 
         Button {
-            text: page.adding ? "Kembali ke daftar" : "Tambah aplikasi"
+            text: page.adding ? "Back to list" : "Add app"
             icon: page.adding ? "arrow_back" : "add"
             size: "s"
             variant: "outlined"
@@ -104,14 +104,14 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 role: "bodySmall"
                 color: Theme.subtext
-                text: Startup.xdgBySession ? "Aplikasi yang mengaktifkan mulai otomatis akan terbuka saat Anda login." :
-                      Prefs.startupXdg ? "Aplikasi yang mengaktifkan mulai otomatis akan terbuka saat login berikutnya." :
-                      "Mulai otomatis dari aplikasi belum dinyalakan untuk sesi ini."
+                text: Startup.xdgBySession ? "Apps that have autostart enabled open when you sign in." :
+                      Prefs.startupXdg ? "Apps with autostart enabled will open the next time you sign in." :
+                      "Application autostart is off for this session."
             }
-            IconButton { icon: "info"; size: "xs"; tooltip: "Entri XDG autostart dari aplikasi atau sistem" }
+            IconButton { icon: "info"; size: "xs"; tooltip: "XDG autostart entries from apps or the system" }
             Button {
                 visible: !Startup.xdgBySession
-                text: Prefs.startupXdg ? "Matikan mulai otomatis" : "Nyalakan mulai otomatis"
+                text: Prefs.startupXdg ? "Turn off autostart" : "Turn on autostart"
                 size: "xs"
                 variant: "outlined"
                 onClicked: Prefs.startupXdg = !Prefs.startupXdg
@@ -122,7 +122,7 @@ Item {
             id: search
             width: parent.width
             variant: "search"
-            placeholder: page.adding ? "Cari aplikasi terinstall untuk startup..." : "Cari aplikasi startup..."
+            placeholder: page.adding ? "Search installed apps to add…" : "Search startup apps…"
             onTextChanged: page.query = text
         }
 
@@ -131,9 +131,9 @@ Item {
             spacing: Theme.dp(7)
             Repeater {
                 model: [
-                    { key: "all", title: "Semua" },
-                    { key: "hypr", title: "Ditambahkan" },
-                    { key: "xdg", title: "Dari aplikasi" }
+                    { key: "all", title: "All" },
+                    { key: "hypr", title: "Added manually" },
+                    { key: "xdg", title: "Managed by apps" }
                 ]
                 Chip {
                     required property var modelData
@@ -152,8 +152,8 @@ Item {
             height: Theme.dp(20)
             role: "bodySmall"
             color: Theme.subtext
-            text: page.adding ? "Pilih aplikasi. Menghapusnya dari startup nanti tidak akan mencopot aplikasi." :
-                  (!Startup.xdgProbed ? "" : page.rows.length + " aplikasi · Perubahan berlaku saat login berikutnya")
+            text: page.adding ? "Choose an app to open when you sign in." :
+                  (!Startup.xdgProbed ? "" : page.rows.length + " apps · Changes take effect at the next sign-in")
         }
 
         ListView {
@@ -206,9 +206,9 @@ Item {
                         color: Theme.subtext
                         elide: Text.ElideRight
                         text: page.adding ? (row.item.note || row.item.id) :
-                              ((row.item.kind === "hypr" ? "Ditambahkan dari Lucid" : "Diatur oleh aplikasi") +
-                               (row.item.installed === false ? " · program tidak ditemukan" : "") +
-                               " · Terbuka otomatis saat login jika dinyalakan")
+                              ((row.item.kind === "hypr" ? "Added in Lucid" : "Managed by the app") +
+                               (row.item.installed === false ? " · Program not found" : "") +
+                               " · Opens at sign-in when enabled")
                     }
                 }
                 Row {
@@ -219,14 +219,14 @@ Item {
                     spacing: Theme.dp(6)
                     Button {
                         visible: page.adding
-                        text: "Tambah"
+                        text: "Add"
                         size: "xs"
                         variant: "tonal"
                         onClicked: {
                             Startup.addApp(row.item.id);
                             page.adding = false;
                             search.text = "";
-                            page.win.toast(row.item.name + " ditambahkan ke startup");
+                            page.win.toast(row.item.name + " added to startup");
                         }
                     }
                     Switch {
@@ -251,12 +251,12 @@ Item {
                         id: moreButton
                         visible: !page.adding && row.item.kind === "hypr"
                         icon: "more_vert"
-                        tooltip: "Aksi untuk " + row.item.name
+                        tooltip: "Actions for " + row.item.name
                         size: "xs"
                         activeFocusOnTab: true
                         onClicked: {
                             page.menuItem = Object.assign({ prefsAtOpen: Prefs.startupApps }, row.item);
-                            rowMenu.showAt(moreButton, [{ key: "delete", label: "Hapus dari startup", danger: true }]);
+                            rowMenu.showAt(moreButton, [{ key: "delete", label: "Remove from startup", danger: true }]);
                         }
                         Keys.onReturnPressed: clicked()
                         Keys.onSpacePressed: clicked()
@@ -272,9 +272,9 @@ Item {
             if (key !== "delete" || !page.menuItem) return;
             page.pendingRemove = page.menuItem;
             removeDialog.show({
-                title: "Hapus dari startup?",
-                message: page.menuItem.name + " tidak akan dibuka saat login berikutnya. Aplikasinya tetap terpasang.",
-                confirmText: "Hapus", confirmIcon: "delete", danger: true
+                title: "Remove from startup?",
+                message: page.menuItem.name + " will stop opening at sign-in. The app stays installed.",
+                confirmText: "Remove", confirmIcon: "delete", danger: true
             });
             page.menuItem = null;
         }
@@ -287,7 +287,7 @@ Item {
             if (page.pendingRemove && page.pendingRemove.prefsAtOpen === Prefs.startupApps)
                 Startup.removeApp(page.pendingRemove.index);
             else if (page.pendingRemove)
-                page.win.toast("Daftar startup berubah. Tinjau kembali sebelum menghapus.");
+                page.win.toast("The startup list has changed. Review it before removing the entry.");
             page.pendingRemove = null;
         }
     }

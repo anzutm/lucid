@@ -1,6 +1,6 @@
 function size(bytes) {
     if (typeof bytes !== "number" || !isFinite(bytes) || bytes < 0)
-        return "tidak tersedia";
+        return "unavailable";
     if (bytes >= 1024 ** 3)
         return (bytes / 1024 ** 3).toFixed(2) + " GiB";
     if (bytes >= 1024 ** 2)

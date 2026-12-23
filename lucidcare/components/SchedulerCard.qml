@@ -13,7 +13,7 @@ Rectangle {
     signal switchRequested(string sched, string mode)
 
     readonly property string state: scheduler ? scheduler.scxState : "unavailable"
-    readonly property string activeName: state === "disabled" ? "EEVDF (bawaan)" :
+    readonly property string activeName: state === "disabled" ? "EEVDF (default)" :
         state === "enabled" && scheduler ? scheduler.scxOps || scheduler.scxName || "" : ""
     readonly property string activeKey: state === "disabled" ? "default" :
         state === "enabled" && scheduler ? scheduler.scxName || SchedulerNames.key(activeName) : ""
@@ -27,8 +27,8 @@ Rectangle {
     }
     readonly property bool canSwitch: !!(scheduler && scheduler.hasScxctl && Array.isArray(scheduler.choices)
                                          && !external && (state === "enabled" || state === "disabled"))
-    readonly property var modeLabels: ({auto: "Otomatis", gaming: "Gim", powersave: "Hemat daya",
-                                        lowlatency: "Latensi rendah", server: "Server"})
+    readonly property var modeLabels: ({auto: "Automatic", gaming: "Gaming", powersave: "Power saving",
+                                        lowlatency: "Low latency", server: "Server"})
 
     implicitHeight: col.implicitHeight + Theme.dp(36)
     radius: Theme.shapeLg
@@ -44,7 +44,7 @@ Rectangle {
         anchors.margins: Theme.dp(18)
         spacing: Theme.dp(10)
 
-        LText { role: "titleMedium"; text: "Pemilih scheduler CPU" }
+        LText { role: "titleMedium"; text: "CPU scheduler" }
         Chip {
             kind: "assist"
             icon: "tune"
@@ -58,14 +58,14 @@ Rectangle {
             wrapMode: Text.WordWrap
             role: "bodyMedium"
             color: Theme.subtext
-            text: card.external ? "Scheduler aktif dijalankan di luar scx_loader. Penggantian dari sini tidak tersedia." :
-                  card.canSwitch ? "Perlu kata sandi admin" : "Kendali scheduler tidak tersedia."
+            text: card.external ? "The active scheduler is managed outside scx_loader. Switching is unavailable." :
+                  card.canSwitch ? "Administrator password required" : "Scheduler controls are unavailable."
         }
         LText {
             visible: !Array.isArray(card.scheduler?.choices)
             role: "bodySmall"
             color: Theme.subtext
-            text: "Daftar dari scx_loader tidak tersedia"
+            text: "Scheduler list from scx_loader is unavailable"
         }
         Flow {
             width: parent.width
@@ -75,7 +75,7 @@ Rectangle {
                 Button {
                     required property string modelData
                     readonly property bool selected: modelData === card.activeKey
-                    text: modelData === "default" ? "EEVDF (bawaan)" : SchedulerNames.format(selected ? card.activeName : modelData)
+                    text: modelData === "default" ? "EEVDF (default)" : SchedulerNames.format(selected ? card.activeName : modelData)
                     icon: selected ? "check_circle" : "swap_horiz"
                     variant: selected ? "tonal" : "outlined"
                     disabled: !selected && (!card.canSwitch || card.busy)

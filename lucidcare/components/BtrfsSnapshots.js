@@ -1,7 +1,7 @@
 function title(description) {
     const match = /^(?:[^\s]*\/)?pacman\s+(-[RS][A-Za-z]*|--remove|--sync)\s*(.*)$/.exec(description || "");
     if (!match)
-        return description || "(tanpa deskripsi)";
+        return description || "(no description)";
 
     const flags = match[1];
     const removing = flags === "--remove" || flags.startsWith("-R");
@@ -11,10 +11,10 @@ function title(description) {
     if (packages.some(word => !/^[a-zA-Z0-9@._+-]+(?:\/[a-zA-Z0-9@._+-]+)?$/.test(word) || word.startsWith("-")))
         return description;
     if (!packages.length)
-        return upgrading ? "Perbarui sistem" : description;
+        return upgrading ? "Update system" : description;
 
-    return (removing ? "Copot " : upgrading ? "Perbarui " : "Pasang ") + packages.slice(0, 3).join(", ") +
-           (packages.length > 3 ? " +" + (packages.length - 3) + " paket" : "");
+    return (removing ? "Uninstall " : upgrading ? "Update " : "Install ") + packages.slice(0, 3).join(", ") +
+           (packages.length > 3 ? " +" + (packages.length - 3) + " packages" : "");
 }
 
 function groups(snapshots) {
@@ -38,10 +38,10 @@ function groups(snapshots) {
 function relativeDate(value, now) {
     const date = new Date(String(value || "").replace(" ", "T"));
     if (isNaN(date.getTime()))
-        return value || "Tanggal tidak tersedia";
+        return value || "Date unavailable";
     const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
     const day = date.toDateString();
-    const prefix = day === now.toDateString() ? "Hari ini" : day === yesterday.toDateString() ? "Kemarin" : "";
+    const prefix = day === now.toDateString() ? "Today" : day === yesterday.toDateString() ? "Yesterday" : "";
     return prefix ? prefix + " " + String(date.getHours()).padStart(2, "0") + ":" +
                     String(date.getMinutes()).padStart(2, "0") : value;
 }
