@@ -56,6 +56,7 @@ Item {
     function refreshCurrent() {
         if (viewMode === "startup") startupView.refresh();
         else if (viewMode === "defaults") defaultsView.refresh();
+        else if (viewMode === "memory") memoryView.refresh();
         else refresh();
     }
     function previewRemove(item) {
@@ -112,6 +113,7 @@ Item {
             { key: "installed", label: "Installed" },
             { key: "startup", label: "Startup" },
             { key: "defaults", label: "Default Apps" },
+            { key: "memory", label: "Memory" },
             { key: "history", label: "History" }
         ]
         current: page.viewMode
@@ -150,6 +152,17 @@ Item {
         active: visible && page.shown
         app: page.app
         win: page.win
+    }
+
+    AppMemoryPage {
+        id: memoryView
+        anchors.top: tabs.bottom
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        visible: page.viewMode === "memory"
+        active: visible && page.shown
+        app: page.app
     }
 
     Connections {

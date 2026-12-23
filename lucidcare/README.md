@@ -13,6 +13,7 @@ LucidCare brings hardware monitoring, Snapper snapshot management, system mainte
    - Package details show the source, description, launcher, and installation date when available. Review the removal preview before uninstalling. For supported manual installs, LucidCare moves the launcher, program, and associated icon to Trash. Other manual launchers offer **Open location**. A warning appears when a binary's architecture differs from the host's.
    - **Startup** shares the app list and XDG autostart settings with Lucid Settings. Add, enable, disable, or remove startup entries. Changes take effect at the next sign-in.
    - **Default Apps** shows the handlers that GIO reports for common file types and links. Change a single type or apply an app across supported types in a category. Unsupported types are skipped and listed. **Undo** restores the previous user associations if they have not changed since the last operation.
+   - **Memory** groups your running programs into **Apps** with mapped Hyprland windows, **Background**, and protected **System** processes. Sort each group by name, process count, or memory. Program memory uses proportional set size (PSS) to divide shared memory among the processes that use it. Open a row to inspect its processes and redacted commands. Use the row menu to request Quit. Force quit is offered only if a process survives the first request.
    - **History** shows install, removal, and upgrade events from `/var/log/pacman.log` and `flatpak history`, sorted by time.
 
 ## Run LucidCare
@@ -48,6 +49,7 @@ lucidcare --quit            # Stop the running instance
 - [`care`](care) opens the single-instance window through IPC and installs `~/.local/share/applications/lucid.care.desktop`.
 - [`CareApp.qml`](CareApp.qml) manages requests, state, and idle shutdown. [`CareWindow.qml`](CareWindow.qml) hosts the pages in a native Lucid window.
 - [`cared.py`](cared.py) provides the Python JSON-lines backend. [`apps.py`](apps.py) handles the package inventory, history, and default app associations.
+- [`app_memory.py`](app_memory.py) reads PSS from Linux and uses PID file descriptors to revalidate targets before signaling them.
 - [`pages/`](pages/) contains the five pages and the Apps subtabs. [`components/`](components/) contains reusable controls and cards.
 - [`PLAN.md`](PLAN.md) records the development plan.
 
@@ -57,6 +59,6 @@ The optional Hyprland rule `float-lucid-care` in `~/.config/hypr/modules/user.lu
 
 ```bash
 bash -n lucidcare/care
-python3 -m py_compile lucidcare/apps.py lucidcare/cared.py
+python3 -m py_compile lucidcare/apps.py lucidcare/app_memory.py lucidcare/cared.py
 python3 -m unittest discover -s lucidcare/tests -v
 ```

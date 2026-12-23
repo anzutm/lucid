@@ -21,6 +21,7 @@ import threading
 import time
 from typing import Any
 
+import app_memory
 import apps as care_apps
 
 
@@ -1609,6 +1610,7 @@ class CareDaemon:
         self.system = SystemManager()
         self.cleaner = CleanerManager()
         self.default_app_changes = care_apps.DefaultAppChanges()
+        self.app_quitter = app_memory.ProcessQuit()
         self.active = False
         self._stop = threading.Event()
         self._wake = threading.Event()
@@ -1729,6 +1731,20 @@ class CareDaemon:
 
         if op == "apps_overview":
             self._run_async(req_id, self._op_apps_overview)
+            return None
+
+        if op == "apps_memory":
+            self._run_async(req_id, app_memory.running_apps)
+            return None
+
+        if op == "apps_memory_quit":
+            program = str(req.get("program", ""))
+            self._run_async(req_id, lambda: self.app_quitter.request(program, req.get("targets")))
+            return None
+
+        if op == "apps_memory_force_quit":
+            token = str(req.get("token", ""))
+            self._run_async(req_id, lambda: self.app_quitter.force(token))
             return None
 
         if op == "apps_defaults":
